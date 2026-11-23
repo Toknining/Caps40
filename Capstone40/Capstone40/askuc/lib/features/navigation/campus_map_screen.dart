@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../widgets/tilted_campus_map.dart';
 import 'pathway_tree.dart';
+import 'place_info.dart';
 
 /// Campus Map tab: the 2.5D map on top, then the starting point, destination
 /// and GENERATE ROUTE, laid out like the first Map tab design.
@@ -51,6 +52,9 @@ class CampusMapScreen extends StatefulWidget {
   /// 3F entrance". Shown when a closure leaves no way through.
   final Map<String, String> closureReasons;
 
+  /// Pictures and office hours shown when a place is tapped on the map.
+  final PlaceInfoBook placeInfo;
+
   /// Called each time a pathway is shown, e.g. to record the search.
   final void Function(MapNode from, MapNode to)? onRouteShown;
 
@@ -64,6 +68,7 @@ class CampusMapScreen extends StatefulWidget {
     required this.pathways,
     this.closedIds = const {},
     this.closureReasons = const {},
+    this.placeInfo = const PlaceInfoBook.empty(),
     this.onRouteShown,
     this.onBack,
   });
@@ -200,7 +205,9 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
       context: context,
       showDragHandle: true,
       backgroundColor: Colors.white,
-      builder: (_) => _PlaceActions(place: place),
+      isScrollControlled: true,
+      builder: (_) =>
+          _PlaceActions(place: place, info: widget.placeInfo.of(place)),
     );
     if (end == null || !mounted) return;
     _choose(end, place);
@@ -1184,49 +1191,183 @@ int _byName(String a, String b) {
   return x.length.compareTo(y.length);
 }
 
-/// What to do with an open place tapped on the map.
+/// What to do with an open place tapped on the map: its picture and office
+/// details when place_info.json has them, then where to start or end.
 class _PlaceActions extends StatelessWidget {
   final MapNode place;
-  const _PlaceActions({required this.place});
+  final PlaceInfo? info;
+  const _PlaceActions({required this.place, this.info});
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
+    final info = this.info;
+    final image = info?.imageAsset;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+      ),
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              place.name,
-              style: const TextStyle(
-                color: _Palette.title,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (image != null) ...[
+                _PlacePhoto(asset: image, name: place.name),
+                const SizedBox(height: 12),
+              ],
+              Text(
+                place.name,
+                style: const TextStyle(
+                  color: _Palette.title,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
+              const SizedBox(height: 2),
+              Text(
+                _whereIs(place),
+                style: const TextStyle(color: _Palette.muted, fontSize: 12),
+              ),
+              if (info != null && info.hasDetails) ...[
+                const SizedBox(height: 12),
+                _PlaceDetails(info: info),
+              ],
+              const SizedBox(height: 12),
+              _Row(
+                icon: Icons.location_on,
+                title: 'Set as starting point',
+                subtitle: 'Start the pathway here',
+                onTap: () => Navigator.pop(context, _End.start),
+              ),
+              const SizedBox(height: 8),
+              _Row(
+                icon: Icons.flag,
+                title: 'Set as destination',
+                subtitle: 'End the pathway here',
+                onTap: () => Navigator.pop(context, _End.destination),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A place's picture. Tapping it shows the whole picture, zoomable. A
+/// picture named in place_info.json but missing from the folder is skipped.
+class _PlacePhoto extends StatelessWidget {
+  final String asset;
+  final String name;
+  const _PlacePhoto({required this.asset, required this.name});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Picture of $name',
+      button: true,
+      child: GestureDetector(
+        onTap: () => showDialog<void>(
+          context: context,
+          builder: (context) => Dialog(
+            backgroundColor: Colors.black,
+            insetPadding: const EdgeInsets.all(12),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              children: [
+                InteractiveViewer(
+                  maxScale: 4,
+                  child: Center(child: Image.asset(asset)),
+                ),
+                Positioned(
+                  top: 4,
+                  right: 4,
+                  child: IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    tooltip: 'Close',
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 2),
-            Text(
-              _whereIs(place),
+          ),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: Image.asset(
+            asset,
+            height: 190,
+            width: double.infinity,
+            fit: BoxFit.cover,
+            // A little above the middle, where door signs usually are.
+            alignment: const Alignment(0, -0.25),
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Office hours and the rest of a place's details, one line each.
+class _PlaceDetails extends StatelessWidget {
+  final PlaceInfo info;
+  const _PlaceDetails({required this.info});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget line(IconData icon, String label, String value) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: _Palette.blue),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 92,
+            child: Text(
+              label,
               style: const TextStyle(color: _Palette.muted, fontSize: 12),
             ),
-            const SizedBox(height: 12),
-            _Row(
-              icon: Icons.location_on,
-              title: 'Set as starting point',
-              subtitle: 'Start the pathway here',
-              onTap: () => Navigator.pop(context, _End.start),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(
+                color: _Palette.title,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                height: 1.35,
+              ),
             ),
-            const SizedBox(height: 8),
-            _Row(
-              icon: Icons.flag,
-              title: 'Set as destination',
-              subtitle: 'End the pathway here',
-              onTap: () => Navigator.pop(context, _End.destination),
-            ),
-          ],
-        ),
+          ),
+        ],
+      ),
+    );
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: _Palette.bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _Palette.border),
+      ),
+      child: Column(
+        children: [
+          if (info.days.isNotEmpty)
+            line(Icons.calendar_today_outlined, 'Open', info.days),
+          if (info.hours.isNotEmpty)
+            line(Icons.schedule, 'Office hours', info.hours.join('\n')),
+          if (info.lunchBreak.isNotEmpty)
+            line(Icons.restaurant_outlined, 'Lunch break', info.lunchBreak),
+          if (info.contact.isNotEmpty)
+            line(Icons.call_outlined, 'Contact', info.contact),
+          if (info.note.isNotEmpty) line(Icons.info_outline, 'Note', info.note),
+        ],
       ),
     );
   }

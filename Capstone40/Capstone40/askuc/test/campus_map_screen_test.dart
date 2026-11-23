@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:askuc/features/navigation/campus_map_screen.dart';
 import 'package:askuc/features/navigation/pathway_tree.dart';
+import 'package:askuc/features/navigation/place_info.dart';
 import 'package:askuc/widgets/tilted_campus_map.dart';
 
 void main() {
@@ -10,6 +11,7 @@ void main() {
 
   late CampusGraph graph;
   late FloorPathways pathways;
+  late PlaceInfoBook placeInfo;
 
   /// The app's pathways with the [closed] stairs and elevator stops.
   FloorPathways pathwaysWith(Set<String> closed) => FloorPathways.build(
@@ -22,6 +24,9 @@ void main() {
   setUpAll(() async {
     graph = await CampusGraph.loadAsset('assets/campus_graph.json');
     pathways = pathwaysWith(const {});
+    placeInfo = await PlaceInfoBook.loadAsset(
+      'assets/place_info/place_info.json',
+    );
   });
 
   MapNode named(String name) => graph.nodes.firstWhere((n) => n.name == name);
@@ -69,6 +74,7 @@ void main() {
           pathways: closed.isEmpty ? pathways : pathwaysWith(closed),
           closedIds: closed,
           closureReasons: reasons,
+          placeInfo: placeInfo,
           onRouteShown: (from, to) => shown.add('${from.name} -> ${to.name}'),
         ),
       ),
@@ -349,6 +355,55 @@ void main() {
       // Nothing was picked.
       expect(find.text('Select starting point'), findsOneWidget);
       expect(mapIn(tester).originId, isNull);
+    });
+
+    testWidgets('tapping an office shows its picture and office hours', (
+      tester,
+    ) async {
+      final dean = named('CICS Dean Office');
+      await pumpScreen(tester);
+      mapIn(tester).controller!.centerOn(dean.id, zoom: 1.3);
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(tester.getCenter(find.byType(TiltedCampusMap)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Main Building · Floor 5'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Image &&
+              w.image is AssetImage &&
+              (w.image as AssetImage).assetName.endsWith(
+                'cics_dean_office.jpg',
+              ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('8:00 AM – 12:00 PM\n1:00 PM – 5:00 PM'),
+        findsOneWidget,
+      );
+      expect(find.text('12:00 PM – 1:00 PM'), findsOneWidget);
+      expect(find.text('Set as destination'), findsOneWidget);
+    });
+
+    test("an admin's edit replaces the details but keeps the picture", () {
+      final dean = named('CICS Dean Office');
+      final edited = placeInfo.withEdits({
+        dean.id: const PlaceInfo(
+          hours: ['9:00 AM – 3:00 PM'],
+          note: 'Open half day today.',
+        ),
+      });
+
+      final info = edited.of(dean)!;
+      expect(info.image, 'cics_dean_office.jpg');
+      expect(info.hours, ['9:00 AM – 3:00 PM']);
+      expect(info.lunchBreak, ''); // cleared in the admin, so hidden
+      expect(info.note, 'Open half day today.');
+      // Places the admin didn't touch keep the app's own details.
+      expect(placeInfo.of(dean)!.hours, hasLength(2));
     });
 
     testWidgets('tapping a closed place on the map says why instead', (

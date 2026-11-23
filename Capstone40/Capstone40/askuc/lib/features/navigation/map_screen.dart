@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../widgets/tilted_campus_map.dart';
 import 'campus_map_screen.dart';
 import 'pathway_tree.dart';
+import 'place_info.dart';
 
 /// Floor plans shown on the map. width and height must be each image's real
 /// pixel size, or every node lands in the wrong place. Plans may be drawn at
@@ -75,10 +76,31 @@ final Future<({CampusGraph graph, List<FloorPlan> plans})> _campus =
       'assets/campus_graph.json',
     ).then((graph) => graph.alignFloors(_plans));
 
+/// Pictures and office hours shown when a place is tapped, loaded once like
+/// [_campus]. A missing file just means no extra info.
+final Future<PlaceInfoBook> _placeInfo = PlaceInfoBook.loadAsset(
+  'assets/place_info/place_info.json',
+);
+
 /// The stairs and elevator stops, and doors, closed on the admin panel's Map
 /// page: each id with the reason the admin gave, '' if none. Until they load,
 /// or if they can't, everything counts as open; after a failed read the last
 /// closures that loaded stay in force.
+/// Office hours and details an admin changed on the admin panel's Map page,
+/// by place id. Until they load, or if they can't, the app's own
+/// place_info.json is shown.
+Stream<Map<String, PlaceInfo>> _placeInfoEdits() => FirebaseFirestore.instance
+    .collection('placeInfo')
+    .snapshots()
+    .map(
+      (snapshot) => {
+        for (final doc in snapshot.docs) doc.id: PlaceInfo.fromJson(doc.data()),
+      },
+    )
+    .handleError((Object error) {
+      debugPrint('Failed to load office information: $error');
+    });
+
 Stream<Map<String, String>> _closures() => FirebaseFirestore.instance
     .collection('mapClosures')
     .snapshots()
@@ -101,6 +123,7 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   final _closureUpdates = _closures();
+  final _placeInfoUpdates = _placeInfoEdits();
 
   /// The pathways (Prim's Algorithm, one tree per floor) and the closed
   /// stops and doors they route around. Rebuilt only when those change.
@@ -124,9 +147,12 @@ class _MapScreenState extends State<MapScreen> {
   @override
   Widget build(BuildContext context) {
     return FutureBuilder(
-      future: _campus,
+      future: Future.wait([_campus, _placeInfo]),
       builder: (context, snapshot) {
-        final campus = snapshot.data;
+        final campus =
+            snapshot.data?[0] as ({CampusGraph graph, List<FloorPlan> plans})?;
+        final placeInfo =
+            snapshot.data?[1] as PlaceInfoBook? ?? const PlaceInfoBook.empty();
         if (campus == null) {
           return Scaffold(
             body: Center(
@@ -149,14 +175,18 @@ class _MapScreenState extends State<MapScreen> {
             // Only the /map route opened from Home has somewhere to go back to.
             final canGoBack = ModalRoute.of(context)?.canPop ?? false;
 
-            return CampusMapScreen(
-              graph: graph,
-              plans: campus.plans,
-              pathways: _pathwaysFor(graph, closed),
-              closedIds: closed,
-              closureReasons: reasons,
-              onRouteShown: _recordNavigationSearch,
-              onBack: canGoBack ? () => Navigator.pop(context) : null,
+            return StreamBuilder<Map<String, PlaceInfo>>(
+              stream: _placeInfoUpdates,
+              builder: (context, edits) => CampusMapScreen(
+                graph: graph,
+                plans: campus.plans,
+                pathways: _pathwaysFor(graph, closed),
+                closedIds: closed,
+                closureReasons: reasons,
+                placeInfo: placeInfo.withEdits(edits.data ?? const {}),
+                onRouteShown: _recordNavigationSearch,
+                onBack: canGoBack ? () => Navigator.pop(context) : null,
+              ),
             );
           },
         );

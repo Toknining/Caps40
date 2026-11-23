@@ -483,6 +483,59 @@ export async function reopenMapStops(stops) {
   await batch.commit();
 }
 
+// Office hours and other details an admin changed for a place on the app's
+// map, by place id. Places without a document show the app's bundled
+// place_info.json.
+export function subscribeToPlaceInfo(callback, onError) {
+  return onSnapshot(
+    collection(db, 'placeInfo'),
+    (snapshot) => {
+      callback(
+        snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...docSnap.data(),
+        })),
+      );
+    },
+    onError,
+  );
+}
+
+export async function savePlaceInfo(place, { days, hours, lunchBreak, contact, note }) {
+  const clean = (text) => (text || '').trim();
+  const openings = (hours || []).map(clean).filter(Boolean);
+  if (openings.length > 6) {
+    throw new Error('Write at most 6 office hours lines.');
+  }
+  if (openings.some((line) => line.length > 60)) {
+    throw new Error('Keep each office hours line under 60 characters.');
+  }
+  const fields = {
+    days: clean(days),
+    lunch_break: clean(lunchBreak),
+    contact: clean(contact),
+    note: clean(note),
+  };
+  if (fields.days.length > 80 || fields.lunch_break.length > 60 || fields.contact.length > 120) {
+    throw new Error('Days, lunch break or contact is too long.');
+  }
+  if (fields.note.length > 300) {
+    throw new Error('Keep the note under 300 characters.');
+  }
+
+  await setDoc(doc(db, 'placeInfo', place.id), {
+    name: place.name,
+    hours: openings,
+    ...fields,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+// Back to the details bundled with the app.
+export async function resetPlaceInfo(place) {
+  await deleteDoc(doc(db, 'placeInfo', place.id));
+}
+
 export async function adminSignIn(email, password, rememberMe = true) {
   const normalizedEmail = email.trim().toLowerCase();
 

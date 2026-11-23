@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import campusGraph from '@askuc-assets/campus_graph.json';
+import placeInfoDefaults from '@askuc-assets/place_info/place_info.json';
 import floor1Plan from '@askuc-assets/floorplans/Main_1_Floor_transparent.png';
 import mezzaninePlan from '@askuc-assets/floorplans/Mezzanine_Floor_transparent.png';
 import floor2Plan from '@askuc-assets/floorplans/Main_2_Floor_transparent.png';
@@ -21,6 +22,9 @@ import {
   auth,
   checkForAdminAccount,
   closeMapStops,
+  resetPlaceInfo,
+  savePlaceInfo,
+  subscribeToPlaceInfo,
   createBlockedWord,
   createAdminAccount,
   createAnnouncement,
@@ -2378,6 +2382,8 @@ function MapPage() {
 
       </div>
 
+      <OfficeInfoPanel />
+
     </div>
   );
 }
@@ -2566,6 +2572,260 @@ function DoorItem({ door, closure, locked, onToggle }) {
         </button>
       )}
     </div>
+  );
+}
+
+/* ============================================================
+   OFFICE INFORMATION
+============================================================ */
+
+// The pictures bundled with the app, by file name, to preview the office.
+const placeImages = Object.fromEntries(
+  Object.entries(
+    import.meta.glob('@askuc-assets/place_info/images/*.{jpg,jpeg,png,webp}', {
+      eager: true,
+      query: '?url',
+      import: 'default',
+    }),
+  ).map(([path, url]) => [path.split('/').pop(), url]),
+);
+const officeDefaults = placeInfoDefaults.places || [];
+
+function officeForm(info) {
+  return {
+    days: info?.days || '',
+    hours: (info?.hours || []).join('\n'),
+    lunchBreak: info?.lunch_break || '',
+    contact: info?.contact || '',
+    note: info?.note || '',
+  };
+}
+
+// Office hours, lunch break and notes students see when they tap an office on
+// the app's map. Saving stores them in Firestore, so the app updates right
+// away; resetting goes back to the app's place_info.json.
+function OfficeInfoPanel() {
+  const [edits, setEdits] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [placeId, setPlaceId] = useState(
+    (officeDefaults.find((place) => place.name === 'CICS Dean Office') || officeDefaults[0])?.id,
+  );
+  const [form, setForm] = useState(officeForm(null));
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    const unsubscribe = subscribeToPlaceInfo(
+      (items) => {
+        setEdits(Object.fromEntries(items.map((item) => [item.id, item])));
+        setLoading(false);
+        setError('');
+      },
+      (subscriptionError) => {
+        console.error('Failed to load office information:', subscriptionError);
+        setError(
+          'Could not load office information. Deploy the Firestore rules in the '
+            + 'Database folder, then reload this page.',
+        );
+        setLoading(false);
+      },
+    );
+
+    return () => unsubscribe();
+  }, []);
+
+  const place = officeDefaults.find((item) => item.id === placeId);
+  const edit = edits[placeId];
+
+  // Show the chosen office's current details, and again whenever they change.
+  useEffect(() => {
+    setForm(officeForm(edit || place));
+  }, [placeId, edit, place]);
+
+  if (!place) {
+    return null;
+  }
+
+  const floors = [...new Set(officeDefaults.map((item) => item.floor))];
+  const image = place.image ? placeImages[place.image] : null;
+  const locked = loading || saving || Boolean(error);
+  const updatedAt = edit?.updatedAt?.toDate?.();
+
+  function update(field, value) {
+    setForm((current) => ({ ...current, [field]: value }));
+    setMessage('');
+  }
+
+  async function run(change, done) {
+    setSaving(true);
+    setMessage('');
+
+    try {
+      await change();
+      setMessage(done);
+    } catch (saveError) {
+      alert(
+        saveError?.code === 'permission-denied'
+          ? 'Firestore permission denied. Deploy the Firestore rules in the Database folder first.'
+          : saveError.message || 'Failed to save the office information.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function onSave(event) {
+    event.preventDefault();
+    run(
+      () => savePlaceInfo(place, { ...form, hours: form.hours.split('\n') }),
+      'Saved. Students see the new details the next time they tap this office.',
+    );
+  }
+
+  function onReset() {
+    if (!window.confirm(`Go back to the app's original details for ${place.name}?`)) {
+      return;
+    }
+    run(() => resetPlaceInfo(place), "Back to the app's original details.");
+  }
+
+  return (
+    <section className="map-preview office-info">
+      <div className="map-preview-header">
+        <div>
+          <h3>Office Information</h3>
+          <p>
+            Office hours, lunch break and notes students see when they tap an office
+            on the map. Changes show in the app right away.
+          </p>
+        </div>
+      </div>
+
+      {error && (
+        <div className="map-alert" role="alert">
+          {error}
+        </div>
+      )}
+
+      <div className="office-info-body">
+        <div className="office-info-side">
+          <div className="form-group">
+            <label htmlFor="office-picker">Office</label>
+            <select
+              id="office-picker"
+              value={placeId}
+              onChange={(event) => {
+                setPlaceId(event.target.value);
+                setMessage('');
+              }}
+            >
+              {floors.map((floorName) => (
+                <optgroup key={floorName} label={floorName}>
+                  {officeDefaults
+                    .filter((item) => item.floor === floorName)
+                    .map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                        {edits[item.id] ? ' (edited)' : ''}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+
+          {image ? (
+            <img className="office-info-photo" src={image} alt={place.name} />
+          ) : (
+            <div className="office-info-photo empty">
+              No picture yet. Add one in the app&apos;s assets/place_info/images folder.
+            </div>
+          )}
+
+          <p className="map-panel-note">
+            {loading && 'Loading…'}
+            {!loading && edit && `Edited in the admin${updatedAt ? ` on ${updatedAt.toLocaleString()}` : ''}.`}
+            {!loading && !edit && "Showing the app's original details."}
+          </p>
+        </div>
+
+        <form className="office-info-form" onSubmit={onSave}>
+          <div className="form-group">
+            <label htmlFor="office-days">Open (days)</label>
+            <input
+              id="office-days"
+              value={form.days}
+              maxLength={80}
+              placeholder="e.g. Monday to Friday"
+              disabled={locked}
+              onChange={(event) => update('days', event.target.value)}
+            />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="office-hours">Office hours (one per line)</label>
+            <textarea
+              id="office-hours"
+              rows={3}
+              value={form.hours}
+              placeholder={'e.g. 8:00 AM – 12:00 PM\n1:00 PM – 5:00 PM'}
+              disabled={locked}
+              onChange={(event) => update('hours', event.target.value)}
+            />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="office-lunch">Lunch break</label>
+            <input
+              id="office-lunch"
+              value={form.lunchBreak}
+              maxLength={60}
+              placeholder="e.g. 12:00 PM – 1:00 PM"
+              disabled={locked}
+              onChange={(event) => update('lunchBreak', event.target.value)}
+            />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="office-contact">Contact</label>
+            <input
+              id="office-contact"
+              value={form.contact}
+              maxLength={120}
+              placeholder="e.g. local 123 or office email"
+              disabled={locked}
+              onChange={(event) => update('contact', event.target.value)}
+            />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="office-note">Note</label>
+            <textarea
+              id="office-note"
+              rows={2}
+              value={form.note}
+              maxLength={300}
+              placeholder="e.g. Please observe office hours."
+              disabled={locked}
+              onChange={(event) => update('note', event.target.value)}
+            />
+          </div>
+
+          <div className="office-info-actions">
+            <button type="submit" className="primary-button" disabled={locked}>
+              {saving ? 'Saving…' : 'Save changes'}
+            </button>
+            {edit && (
+              <button type="button" className="small-button" disabled={locked} onClick={onReset}>
+                Reset to original
+              </button>
+            )}
+            {message && <span className="office-info-message">{message}</span>}
+          </div>
+        </form>
+      </div>
+    </section>
   );
 }
 
