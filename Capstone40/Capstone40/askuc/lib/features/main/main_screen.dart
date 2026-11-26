@@ -3,10 +3,17 @@ import 'package:flutter/material.dart';
 
 import '../announcements/announcements_screen.dart';
 import '../chatbot/chat_screen.dart';
+import '../faqs/faqs_screen.dart';
 import '../home/home_screen.dart';
 import '../navigation/map_screen.dart';
 import '../settings/settings_screen.dart';
 
+typedef _SelectedAnnouncement = ({
+  String id,
+  String title,
+  String message,
+  DateTime createdAt,
+});
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -17,6 +24,8 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
   int _currentIndex = 0;
+  _SelectedAnnouncement? _selectedAnnouncement;
+  bool _isFAQsOpen = false;
 
   late AnimationController _chatbotController;
   late Animation<double> _chatbotAnimation;
@@ -33,9 +42,18 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
     super.initState();
 
     _screens = [
-      const HomeScreen(),
+      HomeScreen(
+        onAnnouncementSelected: _openAnnouncement,
+        onAssistantSelected: _openChatbot,
+        onMapSelected: () => _changeTab(1),
+        onFAQsSelected: _openFAQs,
+        onAnnouncementsSelected: () => _changeTab(2),
+      ),
       const MapScreen(),
-      AnnouncementsScreen(onExit: () => _changeTab(0)),
+      AnnouncementsScreen(
+        onExit: () => _changeTab(0),
+        onAnnouncementSelected: _openAnnouncement,
+      ),
       const SettingsScreen(),
     ];
 
@@ -120,17 +138,60 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
   void _changeTab(int index) {
     setState(() {
       _currentIndex = index;
+      _selectedAnnouncement = null;
+      _isFAQsOpen = false;
+    });
+  }
+
+  void _openAnnouncement(
+    String id,
+    String title,
+    String message,
+    DateTime createdAt,
+  ) {
+    setState(() {
+      _selectedAnnouncement = (
+        id: id,
+        title: title,
+        message: message,
+        createdAt: createdAt,
+      );
+    });
+  }
+
+  void _closeAnnouncementDetail() {
+    setState(() {
+      _selectedAnnouncement = null;
+    });
+  }
+
+  void _openFAQs() {
+    setState(() {
+      _selectedAnnouncement = null;
+      _isFAQsOpen = true;
+    });
+  }
+
+  void _closeFAQs() {
+    setState(() {
+      _isFAQsOpen = false;
     });
   }
 
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: !_isChatOpen,
+      canPop: !_isChatOpen && _selectedAnnouncement == null && !_isFAQsOpen,
 
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
-          _closeChatbot();
+          if (_isChatOpen) {
+            _closeChatbot();
+          } else if (_selectedAnnouncement != null) {
+            _closeAnnouncementDetail();
+          } else {
+            _closeFAQs();
+          }
         }
       },
 
@@ -145,6 +206,17 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
 
           children: [
             IndexedStack(index: _currentIndex, children: _screens),
+            if (_selectedAnnouncement case final announcement?)
+              Positioned.fill(
+                child: AnnouncementDetailScreen(
+                  title: announcement.title,
+                  message: announcement.message,
+                  createdAt: announcement.createdAt,
+                  onExit: _closeAnnouncementDetail,
+                ),
+              ),
+            if (_isFAQsOpen)
+              Positioned.fill(child: FaqsScreen(onExit: _closeFAQs)),
 
             Positioned.fill(child: _chatBarrier()),
 
@@ -224,11 +296,7 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
             ],
           ),
 
-          child: const Icon(
-            Icons.auto_awesome,
-            color: Colors.white,
-            size: 29,
-          ),
+          child: const Icon(Icons.auto_awesome, color: Colors.white, size: 29),
         ),
       ),
     );
@@ -254,9 +322,7 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
           onTap: _closeChatbot,
 
           child: ColoredBox(
-            color: Colors.black.withValues(
-              alpha: 0.25 * _chatWindowFade.value,
-            ),
+            color: Colors.black.withValues(alpha: 0.25 * _chatWindowFade.value),
           ),
         );
       },
@@ -341,33 +407,41 @@ class _AskUCBottomNavigation extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
-            _navItem(
-              context,
-              index: 0,
-              icon: Icons.home_outlined,
-              selectedIcon: Icons.home,
-              label: 'Home',
+            Expanded(
+              child: _navItem(
+                context,
+                index: 0,
+                icon: Icons.home_outlined,
+                selectedIcon: Icons.home,
+                label: 'Home',
+              ),
             ),
-            _navItem(
-              context,
-              index: 1,
-              icon: Icons.map_outlined,
-              selectedIcon: Icons.map,
-              label: 'Map',
+            Expanded(
+              child: _navItem(
+                context,
+                index: 1,
+                icon: Icons.map_outlined,
+                selectedIcon: Icons.map,
+                label: 'Map',
+              ),
             ),
-            _navItem(
-              context,
-              index: 2,
-              icon: Icons.notifications_outlined,
-              selectedIcon: Icons.notifications,
-              label: 'Notifications',
+            Expanded(
+              child: _navItem(
+                context,
+                index: 2,
+                icon: Icons.notifications_outlined,
+                selectedIcon: Icons.notifications,
+                label: 'Notifications',
+              ),
             ),
-            _navItem(
-              context,
-              index: 3,
-              icon: Icons.settings_outlined,
-              selectedIcon: Icons.settings,
-              label: 'Settings',
+            Expanded(
+              child: _navItem(
+                context,
+                index: 3,
+                icon: Icons.settings_outlined,
+                selectedIcon: Icons.settings,
+                label: 'Settings',
+              ),
             ),
           ],
         ),
@@ -396,8 +470,7 @@ class _AskUCBottomNavigation extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOut,
-        width: 82,
-        height: 58,
+        height: 62,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: isSelected ? const Color(0xFFEAF3FC) : Colors.transparent,
@@ -411,33 +484,40 @@ class _AskUCBottomNavigation extends StatelessWidget {
           clipBehavior: Clip.none,
           alignment: Alignment.center,
           children: [
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  isSelected ? selectedIcon : icon,
-                  color: isSelected
-                      ? const Color(0xFF0866E8)
-                      : const Color(0xFF8A969E),
-                  size: 21,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      isSelected ? selectedIcon : icon,
+                      color: isSelected
+                          ? const Color(0xFF0866E8)
+                          : const Color(0xFF8A969E),
+                      size: 21,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: isSelected
+                            ? const Color(0xFF0866E8)
+                            : const Color(0xFF8A969E),
+                        fontSize: 9,
+                        fontWeight: isSelected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        letterSpacing: 0.1,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: isSelected
-                        ? const Color(0xFF0866E8)
-                        : const Color(0xFF8A969E),
-                    fontSize: 9,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                    letterSpacing: 0.1,
-                  ),
-                ),
-              ],
+              ),
             ),
             if (index == 2)
               StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -446,7 +526,9 @@ class _AskUCBottomNavigation extends StatelessWidget {
                     .orderBy('createdAt', descending: true)
                     .snapshots(),
                 builder: (context, snapshot) {
-                  final docs = snapshot.data?.docs ?? const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+                  final docs =
+                      snapshot.data?.docs ??
+                      const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
 
                   return ValueListenableBuilder<Set<String>>(
                     valueListenable: AnnouncementStore.readIdsNotifier,
@@ -465,7 +547,10 @@ class _AskUCBottomNavigation extends StatelessWidget {
                         top: -2,
                         child: Container(
                           padding: const EdgeInsets.all(4),
-                          constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                          constraints: const BoxConstraints(
+                            minWidth: 16,
+                            minHeight: 16,
+                          ),
                           decoration: const BoxDecoration(
                             color: Color(0xFFEF4444),
                             shape: BoxShape.circle,

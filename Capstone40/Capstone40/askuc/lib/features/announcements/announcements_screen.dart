@@ -4,6 +4,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+typedef AnnouncementSelected =
+    void Function(String id, String title, String message, DateTime createdAt);
+
 class AnnouncementStore {
   static final ValueNotifier<Set<String>> readIdsNotifier =
       ValueNotifier<Set<String>>(<String>{});
@@ -186,9 +189,14 @@ class AnnouncementMapper {
 }
 
 class AnnouncementsScreen extends StatefulWidget {
-  const AnnouncementsScreen({super.key, this.onExit});
+  const AnnouncementsScreen({
+    super.key,
+    this.onExit,
+    this.onAnnouncementSelected,
+  });
 
   final VoidCallback? onExit;
+  final AnnouncementSelected? onAnnouncementSelected;
 
   @override
   State<AnnouncementsScreen> createState() => _AnnouncementsScreenState();
@@ -280,51 +288,6 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFFE3EBF2), width: 1),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF0F172A).withValues(alpha: 0.03),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEAF3FF),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(
-                        Icons.campaign_rounded,
-                        color: Color(0xFF0866E8),
-                        size: 21,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Text(
-                        'Stay updated with campus announcements',
-                        style: TextStyle(
-                          color: Color(0xFF475569),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
               Expanded(
                 child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                   stream: _announcementsStream,
@@ -478,6 +441,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
             title: title,
             message: message,
             createdAt: createdAt,
+            onSelected: widget.onAnnouncementSelected,
           ),
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -575,11 +539,13 @@ class AnnouncementDetailScreen extends StatelessWidget {
     required this.title,
     required this.message,
     required this.createdAt,
+    this.onExit,
   });
 
   final String title;
   final String message;
   final DateTime createdAt;
+  final VoidCallback? onExit;
 
   // Opens the full announcement. Reading it only marks it as read; it stays
   // in the announcements list so it can be opened again later.
@@ -589,6 +555,7 @@ class AnnouncementDetailScreen extends StatelessWidget {
     required String title,
     required String message,
     required DateTime createdAt,
+    AnnouncementSelected? onSelected,
   }) {
     if (!AnnouncementStore.readIdsNotifier.value.contains(id)) {
       unawaited(
@@ -596,6 +563,11 @@ class AnnouncementDetailScreen extends StatelessWidget {
           debugPrint('Failed to mark announcement $id as read: $error');
         }),
       );
+    }
+
+    if (onSelected != null) {
+      onSelected(id, title, message, createdAt);
+      return Future<void>.value();
     }
 
     return Navigator.push(
@@ -624,7 +596,7 @@ class AnnouncementDetailScreen extends StatelessWidget {
         elevation: 0,
         automaticallyImplyLeading: false,
         leading: IconButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: onExit ?? () => Navigator.pop(context),
           icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF20262D)),
           tooltip: 'Back',
         ),

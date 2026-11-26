@@ -8,9 +8,7 @@ import 'package:askuc/features/navigation/pathway_tree.dart';
 
 void main() {
   group('PathwayTree', () {
-    test('routes follow the tree even when a direct edge exists', () {
-      // Prim's keeps A-B and B-C (total 4) and drops A-C (3), which would
-      // close a loop. So the route from A to C goes through B.
+    test('chooses the shortest route instead of a longer tree path', () {
       final tree = PathwayTree.build(
         ['A', 'B', 'C'],
         const [
@@ -20,8 +18,8 @@ void main() {
         ],
       );
 
-      expect(tree.route('A', 'C'), ['A', 'B', 'C']);
-      expect(tree.route('C', 'A'), ['C', 'B', 'A']);
+      expect(tree.route('A', 'C'), ['A', 'C']);
+      expect(tree.route('C', 'A'), ['C', 'A']);
     });
 
     test('a node routes to itself', () {
@@ -86,6 +84,16 @@ void main() {
       );
 
       expect(pathways.route('start', 'goal'), ['start', 'L1', 'L2', 'goal']);
+    });
+
+    test('takes the shortest corridor path between places on one floor', () {
+      final pathways = FloorPathways.build(
+        [at('A', 1, 0, 0), at('B', 1, 2, 0), at('C', 1, 1.5, sqrt(1.75))],
+        const [('A', 'B'), ('B', 'C'), ('A', 'C')],
+        floorChangeCost: 150,
+      );
+
+      expect(pathways.route('A', 'C'), ['A', 'C']);
     });
 
     test('a trip on one floor stays on it', () {
