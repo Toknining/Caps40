@@ -22,8 +22,12 @@ import {
   auth,
   checkForAdminAccount,
   closeMapStops,
+  MAX_PLACE_IMAGE_LENGTH,
+  removePlaceImage,
   resetPlaceInfo,
+  savePlaceImage,
   savePlaceInfo,
+  subscribeToPlaceImage,
   subscribeToPlaceInfo,
   createBlockedWord,
   createAdminAccount,
@@ -2580,7 +2584,7 @@ function DoorItem({ door, closure, locked, onToggle }) {
 ============================================================ */
 
 // The pictures bundled with the app, by file name, to preview the office.
-const placeImages = Object.fromEntries(
+const bundledPlaceImages = Object.fromEntries(
   Object.entries(
     import.meta.glob('@askuc-assets/place_info/images/*.{jpg,jpeg,png,webp}', {
       eager: true,
@@ -2590,6 +2594,27 @@ const placeImages = Object.fromEntries(
   ).map(([path, url]) => [path.split('/').pop(), url]),
 );
 const officeDefaults = placeInfoDefaults.places || [];
+
+// Shrinks a photo to at most 900 px wide as a JPEG data URL small enough
+// for one Firestore document, lowering the quality until it fits. The
+// browser turns phone photos upright as it reads them.
+async function shrinkPhoto(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 900 / bitmap.width);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+
+  for (const quality of [0.82, 0.72, 0.6, 0.5, 0.4]) {
+    const dataUrl = canvas.toDataURL('image/jpeg', quality);
+    if (dataUrl.length <= MAX_PLACE_IMAGE_LENGTH) {
+      return dataUrl;
+    }
+  }
+  throw new Error('This picture is too large even after shrinking it. Try a smaller one.');
+}
 
 function officeForm(info) {
   return {
@@ -2614,6 +2639,25 @@ function OfficeInfoPanel() {
   const [form, setForm] = useState(officeForm(null));
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
+  // The selected office's uploaded picture only, so opening this page
+  // doesn't download every picture.
+  const [upload, setUpload] = useState(null);
+
+  useEffect(() => {
+    if (!placeId) {
+      return undefined;
+    }
+    setUpload(null);
+    const unsubscribe = subscribeToPlaceImage(
+      placeId,
+      setUpload,
+      (subscriptionError) => {
+        console.error('Failed to load the uploaded picture:', subscriptionError);
+      },
+    );
+
+    return () => unsubscribe();
+  }, [placeId]);
 
   useEffect(() => {
     const unsubscribe = subscribeToPlaceInfo(
@@ -2648,7 +2692,8 @@ function OfficeInfoPanel() {
   }
 
   const floors = [...new Set(officeDefaults.map((item) => item.floor))];
-  const image = place.image ? placeImages[place.image] : null;
+  const bundledImage = place.image ? bundledPlaceImages[place.image] : null;
+  const image = upload?.image || bundledImage;
   const locked = loading || saving || Boolean(error);
   const updatedAt = edit?.updatedAt?.toDate?.();
 
@@ -2680,6 +2725,32 @@ function OfficeInfoPanel() {
     run(
       () => savePlaceInfo(place, { ...form, hours: form.hours.split('\n') }),
       'Saved. Students see the new details the next time they tap this office.',
+    );
+  }
+
+  function onPickPhoto(event) {
+    const file = event.target.files?.[0];
+    event.target.value = ''; // picking the same file again still uploads it
+    if (!file) {
+      return;
+    }
+    if (!file.type.startsWith('image/')) {
+      alert('Choose a picture file (JPG or PNG).');
+      return;
+    }
+    run(
+      async () => savePlaceImage(place, await shrinkPhoto(file)),
+      'Picture uploaded. Students see it the next time they tap this office.',
+    );
+  }
+
+  function onRemovePhoto() {
+    if (!window.confirm(`Remove the uploaded picture for ${place.name}?`)) {
+      return;
+    }
+    run(
+      () => removePlaceImage(place),
+      bundledImage ? "Back to the app's own picture." : 'Picture removed.',
     );
   }
 
@@ -2739,9 +2810,35 @@ function OfficeInfoPanel() {
             <img className="office-info-photo" src={image} alt={place.name} />
           ) : (
             <div className="office-info-photo empty">
-              No picture yet. Add one in the app&apos;s assets/place_info/images folder.
+              No picture yet. Upload one below.
             </div>
           )}
+
+          <div className="office-info-photo-actions">
+            <label className={`small-button office-info-upload ${locked ? 'disabled' : ''}`}>
+              {image ? 'Replace picture' : 'Upload picture'}
+              <input
+                type="file"
+                accept="image/*"
+                disabled={locked}
+                onChange={onPickPhoto}
+              />
+            </label>
+            {upload && (
+              <button
+                type="button"
+                className="small-button danger"
+                disabled={locked}
+                onClick={onRemovePhoto}
+              >
+                Remove uploaded picture
+              </button>
+            )}
+          </div>
+          <p className="map-panel-note">
+            {upload && 'Picture uploaded in the admin.'}
+            {!upload && bundledImage && "The app's own picture."}
+          </p>
 
           <p className="map-panel-note">
             {loading && 'Loading…'}

@@ -536,6 +536,40 @@ export async function resetPlaceInfo(place) {
   await deleteDoc(doc(db, 'placeInfo', place.id));
 }
 
+// The picture an admin uploaded for one place, or null for none. Each is a
+// shrunken JPEG kept as a data URL, since the project has no Cloud Storage
+// on the free plan. Only the one place is downloaded, not every picture.
+export function subscribeToPlaceImage(placeId, callback, onError) {
+  return onSnapshot(
+    doc(db, 'placeImages', placeId),
+    (docSnap) => callback(docSnap.exists() ? { id: docSnap.id, ...docSnap.data() } : null),
+    onError,
+  );
+}
+
+// The biggest data URL saved, well under Firestore's 1 MB per document.
+export const MAX_PLACE_IMAGE_LENGTH = 700000;
+
+export async function savePlaceImage(place, dataUrl) {
+  if (!dataUrl.startsWith('data:image/jpeg;base64,')) {
+    throw new Error('The picture must be a JPEG.');
+  }
+  if (dataUrl.length > MAX_PLACE_IMAGE_LENGTH) {
+    throw new Error('The picture is too large, even after shrinking it.');
+  }
+
+  await setDoc(doc(db, 'placeImages', place.id), {
+    name: place.name,
+    image: dataUrl,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+// Back to the picture bundled with the app.
+export async function removePlaceImage(place) {
+  await deleteDoc(doc(db, 'placeImages', place.id));
+}
+
 export async function adminSignIn(email, password, rememberMe = true) {
   const normalizedEmail = email.trim().toLowerCase();
 

@@ -1995,3 +1995,35 @@ input {
     scrollbar-color: #cbd5e1 transparent;
   }
 }
+
+.office-info-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.office-info-upload {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.office-info-upload.disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.office-info-upload input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.office-info .small-button {
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-size: 11px;
+}

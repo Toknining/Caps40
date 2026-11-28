@@ -1,6 +1,8 @@
+import 'dart:convert';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/foundation.dart' show Uint8List, setEquals;
 import 'package:flutter/material.dart';
 
 import '../../widgets/tilted_campus_map.dart';
@@ -101,6 +103,23 @@ Stream<Map<String, PlaceInfo>> _placeInfoEdits() => FirebaseFirestore.instance
       debugPrint('Failed to load office information: $error');
     });
 
+/// The picture an admin uploaded for [place] (Firestore placeImages, a
+/// JPEG data URL), or null when there is none or it can't load.
+Future<Uint8List?> _uploadedPhoto(MapNode place) async {
+  try {
+    final doc = await FirebaseFirestore.instance
+        .collection('placeImages')
+        .doc(place.id)
+        .get();
+    final dataUrl = doc.data()?['image'] as String?;
+    if (dataUrl == null) return null;
+    return base64Decode(dataUrl.substring(dataUrl.indexOf(',') + 1));
+  } catch (error) {
+    debugPrint('Failed to load the uploaded picture: $error');
+    return null;
+  }
+}
+
 Stream<Map<String, String>> _closures() => FirebaseFirestore.instance
     .collection('mapClosures')
     .snapshots()
@@ -184,6 +203,7 @@ class _MapScreenState extends State<MapScreen> {
                 closedIds: closed,
                 closureReasons: reasons,
                 placeInfo: placeInfo.withEdits(edits.data ?? const {}),
+                loadUploadedPhoto: _uploadedPhoto,
                 onRouteShown: _recordNavigationSearch,
                 onBack: canGoBack ? () => Navigator.pop(context) : null,
               ),

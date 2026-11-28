@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show Uint8List, listEquals;
 import 'package:flutter/material.dart';
 
 import '../../widgets/tilted_campus_map.dart';
@@ -55,6 +55,10 @@ class CampusMapScreen extends StatefulWidget {
   /// Pictures and office hours shown when a place is tapped on the map.
   final PlaceInfoBook placeInfo;
 
+  /// The picture an admin uploaded for a place, or null for none; fetched
+  /// when the place is tapped. Without it, only the app's own pictures show.
+  final Future<Uint8List?> Function(MapNode place)? loadUploadedPhoto;
+
   /// Called each time a pathway is shown, e.g. to record the search.
   final void Function(MapNode from, MapNode to)? onRouteShown;
 
@@ -69,6 +73,7 @@ class CampusMapScreen extends StatefulWidget {
     this.closedIds = const {},
     this.closureReasons = const {},
     this.placeInfo = const PlaceInfoBook.empty(),
+    this.loadUploadedPhoto,
     this.onRouteShown,
     this.onBack,
   });
@@ -206,8 +211,11 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
       showDragHandle: true,
       backgroundColor: Colors.white,
       isScrollControlled: true,
-      builder: (_) =>
-          _PlaceActions(place: place, info: widget.placeInfo.of(place)),
+      builder: (_) => _PlaceActions(
+        place: place,
+        info: widget.placeInfo.of(place),
+        upload: widget.loadUploadedPhoto?.call(place),
+      ),
     );
     if (end == null || !mounted) return;
     _choose(end, place);
@@ -251,6 +259,16 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     widget.onRouteShown?.call(from, to);
     // Like starting directions in Google Maps: glide to where the walk begins.
     _map.centerOn(from.id, zoom: _routeZoom);
+  }
+
+  /// Takes the pathway off the map and empties both fields.
+  void _clearRoute() {
+    setState(() {
+      _start = null;
+      _destination = null;
+      _routeIds = const [];
+      _showMissing = false;
+    });
   }
 
   void _recenter() {
@@ -337,6 +355,10 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
       onPickStart: () => _pick(_End.start),
       onPickDestination: () => _pick(_End.destination),
       onGenerate: _generateRoute,
+      onClear:
+          _start == null && _destination == null && _routeIds.isEmpty
+          ? null
+          : _clearRoute,
     );
     const subtitle = Padding(
       padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
@@ -474,10 +496,15 @@ class _MapCard extends StatelessWidget {
               Positioned(
                 right: 10,
                 top: 10,
-                child: _FloorPicker(
-                  floors: floors,
-                  value: focusedFloor,
-                  onChanged: onFloorChanged,
+                // Stop above the starting-point button when it's showing.
+                bottom: recenter != null ? 60 : 10,
+                child: Align(
+                  alignment: Alignment.topRight,
+                  child: _FloorPicker(
+                    floors: floors,
+                    value: focusedFloor,
+                    onChanged: onFloorChanged,
+                  ),
                 ),
               ),
             if (recenter != null)
@@ -589,47 +616,72 @@ class _FloorPicker extends StatelessWidget {
     required this.onChanged,
   });
 
+  static const double _gap = 3;
+  static const double _tallest = 28;
+  static const double _shortest = 20;
+
   @override
   Widget build(BuildContext context) {
-    Widget pill(String text, bool on, VoidCallback onTap) => Material(
-      color: on ? _Palette.blue : Colors.white,
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          width: 34,
-          height: 28,
-          alignment: Alignment.center,
-          child: Text(
-            text,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              color: on ? Colors.white : _Palette.text,
+    final count = floors.length + 1; // the floors plus "All"
+    // The pills shrink to fit the map's height on short screens. If they
+    // still don't fit at their smallest, the list scrolls instead.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final room = constraints.maxHeight - 10; // padding and border
+        final fit = (room - _gap * (count - 1)) / count;
+        final pillHeight = fit.isFinite
+            ? fit.clamp(_shortest, _tallest).toDouble()
+            : _tallest;
+
+        Widget pill(String text, bool on, VoidCallback onTap) => Material(
+          color: on ? _Palette.blue : Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              width: 34,
+              height: pillHeight,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              // Big system font sizes would otherwise push the label out.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  text,
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: on ? Colors.white : _Palette.text,
+                  ),
+                ),
+              ),
             ),
           ),
-        ),
-      ),
-    );
+        );
 
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.92),
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: _Palette.border),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          pill('All', value == null, () => onChanged(null)),
-          for (final f in floors.reversed) ...[
-            const SizedBox(height: 3),
-            pill(floorLabel(f), value == f, () => onChanged(f)),
-          ],
-        ],
-      ),
+        return Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: _Palette.border),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                pill('All', value == null, () => onChanged(null)),
+                for (final f in floors.reversed) ...[
+                  const SizedBox(height: _gap),
+                  pill(floorLabel(f), value == f, () => onChanged(f)),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -646,6 +698,10 @@ class _RoutePanel extends StatelessWidget {
   final VoidCallback onPickDestination;
   final VoidCallback onGenerate;
 
+  /// Clears the pathway and both fields; null hides the button, when there's
+  /// nothing to clear.
+  final VoidCallback? onClear;
+
   const _RoutePanel({
     required this.start,
     required this.destination,
@@ -653,6 +709,7 @@ class _RoutePanel extends StatelessWidget {
     required this.onPickStart,
     required this.onPickDestination,
     required this.onGenerate,
+    this.onClear,
   });
 
   @override
@@ -702,22 +759,54 @@ class _RoutePanel extends StatelessWidget {
             ),
             const SizedBox(height: 15),
             SizedBox(
-              width: double.infinity,
               height: 45,
-              child: ElevatedButton(
-                onPressed: onGenerate,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _Palette.blue,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // On the left, clear of the chatbot button on the right.
+                  if (onClear case final clear?) ...[
+                    OutlinedButton.icon(
+                      onPressed: clear,
+                      icon: const Icon(Icons.close_rounded, size: 17),
+                      label: const Text(
+                        'CLEAR',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _Palette.blue,
+                        side: const BorderSide(color: _Palette.blue),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: onGenerate,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _Palette.blue,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      child: const Text(
+                        'GENERATE ROUTE',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-                child: const Text(
-                  'GENERATE ROUTE',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
-                ),
+                ],
               ),
             ),
           ],
@@ -1196,7 +1285,10 @@ int _byName(String a, String b) {
 class _PlaceActions extends StatelessWidget {
   final MapNode place;
   final PlaceInfo? info;
-  const _PlaceActions({required this.place, this.info});
+
+  /// The picture an admin uploaded, if any; it shows instead of the app's.
+  final Future<Uint8List?>? upload;
+  const _PlaceActions({required this.place, this.info, this.upload});
 
   @override
   Widget build(BuildContext context) {
@@ -1214,10 +1306,7 @@ class _PlaceActions extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (image != null) ...[
-                _PlacePhoto(asset: image, name: place.name),
-                const SizedBox(height: 12),
-              ],
+              _PlacePicture(asset: image, upload: upload, name: place.name),
               Text(
                 place.name,
                 style: const TextStyle(
@@ -1257,12 +1346,46 @@ class _PlaceActions extends StatelessWidget {
   }
 }
 
-/// A place's picture. Tapping it shows the whole picture, zoomable. A
-/// picture named in place_info.json but missing from the folder is skipped.
-class _PlacePhoto extends StatelessWidget {
-  final String asset;
+/// The admin's uploaded picture for a place when there is one, otherwise
+/// the app's own [asset]; nothing when there is neither.
+class _PlacePicture extends StatelessWidget {
+  final String? asset;
+  final Future<Uint8List?>? upload;
   final String name;
-  const _PlacePhoto({required this.asset, required this.name});
+  const _PlacePicture({
+    required this.asset,
+    required this.upload,
+    required this.name,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final asset = this.asset;
+    return FutureBuilder<Uint8List?>(
+      future: upload,
+      builder: (context, snapshot) {
+        final bytes = snapshot.data;
+        final ImageProvider? image = bytes != null
+            ? MemoryImage(bytes)
+            : asset != null
+            ? AssetImage(asset)
+            : null;
+        if (image == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: _PlacePhoto(image: image, name: name),
+        );
+      },
+    );
+  }
+}
+
+/// A place's picture. Tapping it shows the whole picture, zoomable. A
+/// picture that can't be loaded is skipped.
+class _PlacePhoto extends StatelessWidget {
+  final ImageProvider image;
+  final String name;
+  const _PlacePhoto({required this.image, required this.name});
 
   @override
   Widget build(BuildContext context) {
@@ -1280,7 +1403,7 @@ class _PlacePhoto extends StatelessWidget {
               children: [
                 InteractiveViewer(
                   maxScale: 4,
-                  child: Center(child: Image.asset(asset)),
+                  child: Center(child: Image(image: image)),
                 ),
                 Positioned(
                   top: 4,
@@ -1297,8 +1420,8 @@ class _PlacePhoto extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(14),
-          child: Image.asset(
-            asset,
+          child: Image(
+            image: image,
             height: 190,
             width: double.infinity,
             fit: BoxFit.cover,

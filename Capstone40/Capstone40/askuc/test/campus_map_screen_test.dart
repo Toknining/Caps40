@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -41,6 +42,7 @@ void main() {
     WidgetTester tester, {
     Set<String> closed = const {},
     Map<String, String> reasons = const {},
+    Future<Uint8List?> Function(MapNode place)? loadUploadedPhoto,
   }) async {
     tester.view.physicalSize = const Size(393 * 2, 852 * 2);
     tester.view.devicePixelRatio = 2;
@@ -75,6 +77,7 @@ void main() {
           closedIds: closed,
           closureReasons: reasons,
           placeInfo: placeInfo,
+          loadUploadedPhoto: loadUploadedPhoto,
           onRouteShown: (from, to) => shown.add('${from.name} -> ${to.name}'),
         ),
       ),
@@ -143,6 +146,30 @@ void main() {
       map = tester.widget<TiltedCampusMap>(find.byType(TiltedCampusMap));
       expect(map.routeIds, isEmpty);
       expect(map.destinationId, named('CICS Computer lab 530').id);
+    });
+
+    testWidgets('Clear takes the pathway off and empties both fields', (
+      tester,
+    ) async {
+      await pumpScreen(tester);
+      expect(find.text('CLEAR'), findsNothing); // nothing to clear yet
+
+      await choose(tester, 'Select starting point', 'dean', 'CICS Dean Office');
+      await choose(tester, 'Select destination', '544', 'CICS Cisco Lab 544');
+      await tester.tap(find.text('GENERATE ROUTE'));
+      await tester.pumpAndSettle();
+      expect(mapIn(tester).routeIds, isNotEmpty);
+
+      await tester.tap(find.text('CLEAR'));
+      await tester.pumpAndSettle();
+
+      final map = mapIn(tester);
+      expect(map.routeIds, isEmpty);
+      expect(map.originId, isNull);
+      expect(map.destinationId, isNull);
+      expect(find.text('Select starting point'), findsOneWidget);
+      expect(find.text('Select destination'), findsOneWidget);
+      expect(find.text('CLEAR'), findsNothing);
     });
 
     testWidgets('a route to another floor says which stairs to take', (
@@ -357,6 +384,60 @@ void main() {
       expect(mapIn(tester).originId, isNull);
     });
 
+    testWidgets('every floor button fits on a small phone with big text', (
+      tester,
+    ) async {
+      // A short phone with the system font turned up, which scrolls the
+      // screen and gives the map its smallest height.
+      tester.view.physicalSize = const Size(360 * 2, 500 * 2);
+      tester.view.devicePixelRatio = 2;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      const sheets = {
+        0: 'Main_1_Floor_transparent.png',
+        1: 'Mezzanine_Floor_transparent.png',
+        2: 'Main_2_Floor_transparent.png',
+        3: 'Main_3_Floor_transparent.png',
+        4: 'Main_4ft_Floor_transparent.png',
+        5: 'Main_5ft_Floor_CSS.png',
+        6: 'Main_6F_Floor.png',
+        7: 'Main_7ft_Floor.png',
+      };
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CampusMapScreen(
+            graph: graph,
+            plans: [
+              for (final e in sheets.entries)
+                FloorPlan(
+                  floor: e.key,
+                  asset: 'assets/floorplans/${e.value}',
+                  width: 1216,
+                  height: 864,
+                ),
+            ],
+            pathways: pathways,
+            closedIds: const {},
+            placeInfo: placeInfo,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final map = tester.getRect(find.byType(TiltedCampusMap));
+      for (final label in ['All', '7F', 'MZ', '1F']) {
+        final pill = tester.getRect(find.text(label));
+        expect(map.contains(pill.topLeft), isTrue, reason: label);
+        expect(map.contains(pill.bottomRight), isTrue, reason: label);
+      }
+
+      await tester.tap(find.text('1F'));
+      await tester.pump();
+      expect(mapIn(tester).focusedFloor, 0);
+    });
+
     testWidgets('tapping an office shows its picture and office hours', (
       tester,
     ) async {
@@ -404,6 +485,48 @@ void main() {
       expect(info.note, 'Open half day today.');
       // Places the admin didn't touch keep the app's own details.
       expect(placeInfo.of(dean)!.hours, hasLength(2));
+    });
+
+    testWidgets("an admin's uploaded picture shows instead of the app's", (
+      tester,
+    ) async {
+      final dean = named('CICS Dean Office');
+      final uploaded = Uint8List.fromList([1, 2, 3]);
+      final asked = <String>[];
+      await pumpScreen(
+        tester,
+        loadUploadedPhoto: (place) async {
+          asked.add(place.name);
+          return uploaded;
+        },
+      );
+      mapIn(tester).controller!.centerOn(dean.id, zoom: 1.3);
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(tester.getCenter(find.byType(TiltedCampusMap)));
+      await tester.pumpAndSettle();
+
+      expect(asked, ['CICS Dean Office']);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Image &&
+              w.image is MemoryImage &&
+              (w.image as MemoryImage).bytes == uploaded,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Image &&
+              w.image is AssetImage &&
+              (w.image as AssetImage).assetName.endsWith(
+                'cics_dean_office.jpg',
+              ),
+        ),
+        findsNothing,
+      );
     });
 
     testWidgets('tapping a closed place on the map says why instead', (
