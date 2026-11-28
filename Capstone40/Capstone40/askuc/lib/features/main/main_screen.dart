@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
@@ -6,7 +8,7 @@ import '../chatbot/chat_screen.dart';
 import '../home/home_screen.dart';
 import '../navigation/map_screen.dart';
 import '../settings/settings_screen.dart';
-
+import '../../services/notification_settings.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -28,6 +30,9 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
 
   late final List<Widget> _screens;
 
+  /// New announcements while the app is open, to alert about them.
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _announcements;
+
   @override
   void initState() {
     super.initState();
@@ -38,6 +43,9 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
       AnnouncementsScreen(onExit: () => _changeTab(0)),
       const SettingsScreen(),
     ];
+
+    NotificationSettings.instance.load();
+    _listenForAnnouncements();
 
     // ============================================================
     // CHATBOT FLOATING ANIMATION
@@ -76,8 +84,60 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
     );
   }
 
+  /// Alerts with the student's chosen sound when an announcement is posted
+  /// while the app is open. Announcements already there when it opens, or
+  /// already read, don't alert.
+  void _listenForAnnouncements() {
+    var first = true;
+    _announcements = FirebaseFirestore.instance
+        .collection('announcements')
+        .orderBy('createdAt', descending: true)
+        .limit(20)
+        .snapshots()
+        .listen(
+          (snapshot) {
+            if (first) {
+              first = false;
+              return;
+            }
+            final added = [
+              for (final change in snapshot.docChanges)
+                if (change.type == DocumentChangeType.added &&
+                    !change.doc.metadata.hasPendingWrites &&
+                    !AnnouncementStore.readIdsNotifier.value.contains(
+                      change.doc.id,
+                    ))
+                  change.doc,
+            ];
+            if (added.isNotEmpty) _alert(added.first.data());
+          },
+          onError: (Object error) {
+            debugPrint('Failed to watch announcements: $error');
+          },
+        );
+  }
+
+  Future<void> _alert(Map<String, dynamic>? announcement) async {
+    if (!await NotificationSettings.instance.alert() || !mounted) return;
+    final title = (announcement?['title'] as String?)?.trim() ?? '';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            title.isEmpty ? 'New announcement' : 'New announcement: $title',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          action: SnackBarAction(label: 'View', onPressed: () => _changeTab(2)),
+        ),
+      );
+  }
+
   @override
   void dispose() {
+    _announcements?.cancel();
     _chatbotController.dispose();
     _chatWindowController.dispose();
     super.dispose();
@@ -224,11 +284,7 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
             ],
           ),
 
-          child: const Icon(
-            Icons.auto_awesome,
-            color: Colors.white,
-            size: 29,
-          ),
+          child: const Icon(Icons.auto_awesome, color: Colors.white, size: 29),
         ),
       ),
     );
@@ -254,9 +310,7 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
           onTap: _closeChatbot,
 
           child: ColoredBox(
-            color: Colors.black.withValues(
-              alpha: 0.25 * _chatWindowFade.value,
-            ),
+            color: Colors.black.withValues(alpha: 0.25 * _chatWindowFade.value),
           ),
         );
       },
@@ -321,25 +375,26 @@ class _AskUCBottomNavigation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: const Color(0xFFE2E8EC), width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
+    // The whole card sits above the phone's own back/home buttons, rather
+    // than running under them.
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(color: const Color(0xFFE2E8EC), width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
             _navItem(
               context,
@@ -388,105 +443,126 @@ class _AskUCBottomNavigation extends StatelessWidget {
   }) {
     final bool isSelected = selectedIndex == index;
 
-    return GestureDetector(
-      onTap: () {
-        onItemSelected(index);
-      },
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-        width: 82,
-        height: 58,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFEAF3FC) : Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected ? const Color(0xFFD7E8FF) : Colors.transparent,
-            width: 1,
-          ),
-        ),
-        child: Stack(
-          clipBehavior: Clip.none,
-          alignment: Alignment.center,
-          children: [
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  isSelected ? selectedIcon : icon,
-                  color: isSelected
-                      ? const Color(0xFF0866E8)
-                      : const Color(0xFF8A969E),
-                  size: 21,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: isSelected
-                        ? const Color(0xFF0866E8)
-                        : const Color(0xFF8A969E),
-                    fontSize: 9,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                    letterSpacing: 0.1,
-                  ),
-                ),
-              ],
+    // The four tabs share the bar's width, so narrow phones (e.g. a Galaxy
+    // Z Flip) fit them too; each is at most 82 wide.
+    return Expanded(
+      // heightFactor 1: only as tall as the tab, not the whole screen the
+      // bottom bar is allowed to grow to.
+      child: Center(
+        heightFactor: 1,
+        child: GestureDetector(
+          onTap: () {
+            onItemSelected(index);
+          },
+          behavior: HitTestBehavior.opaque,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+            constraints: const BoxConstraints(maxWidth: 82),
+            width: double.infinity,
+            height: 58,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: isSelected ? const Color(0xFFEAF3FC) : Colors.transparent,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isSelected
+                    ? const Color(0xFFD7E8FF)
+                    : Colors.transparent,
+                width: 1,
+              ),
             ),
-            if (index == 2)
-              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: FirebaseFirestore.instance
-                    .collection('announcements')
-                    .orderBy('createdAt', descending: true)
-                    .snapshots(),
-                builder: (context, snapshot) {
-                  final docs = snapshot.data?.docs ?? const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      isSelected ? selectedIcon : icon,
+                      color: isSelected
+                          ? const Color(0xFF0866E8)
+                          : const Color(0xFF8A969E),
+                      size: 21,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isSelected
+                            ? const Color(0xFF0866E8)
+                            : const Color(0xFF8A969E),
+                        fontSize: 9,
+                        fontWeight: isSelected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        letterSpacing: 0.1,
+                      ),
+                    ),
+                  ],
+                ),
+                if (index == 2)
+                  StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: FirebaseFirestore.instance
+                        .collection('announcements')
+                        .orderBy('createdAt', descending: true)
+                        .snapshots(),
+                    builder: (context, snapshot) {
+                      final docs =
+                          snapshot.data?.docs ??
+                          const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
 
-                  return ValueListenableBuilder<Set<String>>(
-                    valueListenable: AnnouncementStore.readIdsNotifier,
-                    builder: (context, readIds, _) {
-                      final unreadCount = docs
-                          .map((doc) => doc.id)
-                          .where((id) => !readIds.contains(id))
-                          .length;
+                      return ValueListenableBuilder<Set<String>>(
+                        valueListenable: AnnouncementStore.readIdsNotifier,
+                        builder: (context, readIds, _) {
+                          final unreadCount = docs
+                              .map((doc) => doc.id)
+                              .where((id) => !readIds.contains(id))
+                              .length;
 
-                      if (unreadCount == 0) {
-                        return const SizedBox.shrink();
-                      }
+                          if (unreadCount == 0) {
+                            return const SizedBox.shrink();
+                          }
 
-                      return Positioned(
-                        right: -2,
-                        top: -2,
-                        child: Container(
-                          padding: const EdgeInsets.all(4),
-                          constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFEF4444),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Center(
-                            child: Text(
-                              unreadCount > 99 ? '99+' : unreadCount.toString(),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 8,
-                                fontWeight: FontWeight.w700,
+                          return Positioned(
+                            right: -2,
+                            top: -2,
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              constraints: const BoxConstraints(
+                                minWidth: 16,
+                                minHeight: 16,
+                              ),
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFEF4444),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  unreadCount > 99
+                                      ? '99+'
+                                      : unreadCount.toString(),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 8,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
+                          );
+                        },
                       );
                     },
-                  );
-                },
-              ),
-          ],
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );

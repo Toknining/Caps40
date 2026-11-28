@@ -1978,3 +1978,20 @@ input {
     grid-template-columns: 1fr;
   }
 }
+
+/* Side by side, the Stairs and Elevators panel is as tall as the floor plan
+   card and scrolls inside, instead of stretching the page. (Stacked on
+   narrow screens, it keeps its full height.) */
+@media (min-width: 1001px) {
+  .map-management {
+    align-items: stretch;
+  }
+
+  .map-management > .location-list {
+    /* Takes the row's height from the map card rather than setting it. */
+    contain: size;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+}

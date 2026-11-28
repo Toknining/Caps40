@@ -7,6 +7,7 @@ import '../profile/profile_image_picker.dart';
 import '../profile/profile_screen.dart';
 import '../auth/change_password_screen.dart';
 import '../feedback/feedback_screen.dart';
+import 'notification_sound_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -199,12 +200,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   return FutureBuilder<Map<String, String>>(
                     future: _loadProfileForUser(user),
                     builder: (context, snapshot) {
-                      final profile = snapshot.data ?? {
-                        'firstName': 'Student',
-                        'lastName': 'User',
-                        'studentId': 'N/A',
-                        'email': 'Loading...',
-                      };
+                      final profile =
+                          snapshot.data ??
+                          {
+                            'firstName': 'Student',
+                            'lastName': 'User',
+                            'studentId': 'N/A',
+                            'email': 'Loading...',
+                          };
 
                       return _accountCard(
                         firstName: profile['firstName'] ?? 'Student',
@@ -291,10 +294,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               // ====================================================
               _settingsCard(
                 icon: Icons.notifications_outlined,
-                title: 'Notifications',
-                subtitle: 'Manage notification preferences',
+                title: 'Notifications and Sound',
+                subtitle: 'Announcement alerts, sound and vibration',
                 onTap: () {
-                  Navigator.pushNamed(context, AppRoutes.announcements);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const NotificationSoundScreen(),
+                    ),
+                  );
                 },
               ),
 
@@ -390,14 +398,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                 Text(
                   email,
-                  style: const TextStyle(color: Color(0xFF8A969E), fontSize: 10),
+                  style: const TextStyle(
+                    color: Color(0xFF8A969E),
+                    fontSize: 10,
+                  ),
                 ),
 
                 const SizedBox(height: 2),
 
                 Text(
                   'Student ID: $studentId',
-                  style: const TextStyle(color: Color(0xFF8A969E), fontSize: 10),
+                  style: const TextStyle(
+                    color: Color(0xFF8A969E),
+                    fontSize: 10,
+                  ),
                 ),
               ],
             ),
