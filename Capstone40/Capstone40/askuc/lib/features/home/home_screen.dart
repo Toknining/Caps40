@@ -5,7 +5,20 @@ import '../../app/routes.dart';
 import '../announcements/announcements_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({
+    super.key,
+    this.onAnnouncementSelected,
+    this.onAssistantSelected,
+    this.onMapSelected,
+    this.onFAQsSelected,
+    this.onAnnouncementsSelected,
+  });
+
+  final AnnouncementSelected? onAnnouncementSelected;
+  final VoidCallback? onAssistantSelected;
+  final VoidCallback? onMapSelected;
+  final VoidCallback? onFAQsSelected;
+  final VoidCallback? onAnnouncementsSelected;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -143,7 +156,7 @@ class _HomeScreenState extends State<HomeScreen> {
               // ====================================================
               // ASKUC CARD
               // ====================================================
-              _needHelpCard(context),
+              _needHelpCard(),
 
               const SizedBox(height: 22),
 
@@ -176,9 +189,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
                       subtitle: 'Ask a question',
 
-                      onTap: () {
-                        Navigator.pushNamed(context, AppRoutes.chat);
-                      },
+                      onTap:
+                          widget.onAssistantSelected ??
+                          () => Navigator.pushNamed(context, AppRoutes.chat),
                     ),
                   ),
 
@@ -194,9 +207,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
                       subtitle: 'Find a location',
 
-                      onTap: () {
-                        Navigator.pushNamed(context, AppRoutes.map);
-                      },
+                      onTap:
+                          widget.onMapSelected ??
+                          () => Navigator.pushNamed(context, AppRoutes.map),
                     ),
                   ),
                 ],
@@ -216,9 +229,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
                       subtitle: 'Common questions',
 
-                      onTap: () {
-                        Navigator.pushNamed(context, AppRoutes.faqs);
-                      },
+                      onTap:
+                          widget.onFAQsSelected ??
+                          () => Navigator.pushNamed(context, AppRoutes.faqs),
                     ),
                   ),
 
@@ -234,9 +247,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
                       subtitle: 'Latest updates',
 
-                      onTap: () {
-                        Navigator.pushNamed(context, AppRoutes.announcements);
-                      },
+                      onTap:
+                          widget.onAnnouncementsSelected ??
+                          () => Navigator.pushNamed(
+                            context,
+                            AppRoutes.announcements,
+                          ),
                     ),
                   ),
                 ],
@@ -298,97 +314,91 @@ class _HomeScreenState extends State<HomeScreen> {
   // NEED HELP CARD
   // ================================================================
 
-  Widget _needHelpCard(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        Navigator.pushNamed(context, AppRoutes.chat);
-      },
+  Widget _needHelpCard() {
+    return Container(
+      width: double.infinity,
 
-      child: Container(
-        width: double.infinity,
+      padding: const EdgeInsets.all(14),
 
-        padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0866E8),
 
-        decoration: BoxDecoration(
-          color: const Color(0xFF0866E8),
+        borderRadius: BorderRadius.circular(18),
+      ),
 
-          borderRadius: BorderRadius.circular(18),
-        ),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
 
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.16),
 
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.16),
-
-                borderRadius: BorderRadius.circular(13),
-              ),
-
-              child: const Icon(
-                Icons.auto_awesome,
-
-                color: Colors.white,
-
-                size: 25,
-              ),
+              borderRadius: BorderRadius.circular(13),
             ),
 
-            const SizedBox(width: 12),
+            child: const Icon(
+              Icons.auto_awesome,
 
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              color: Colors.white,
 
-                children: [
-                  Text(
-                    'Need Help?',
-
-                    style: TextStyle(
-                      color: Colors.white,
-
-                      fontSize: 13,
-
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-
-                  SizedBox(height: 3),
-
-                  Text(
-                    'Ask AskUC about campus information.',
-
-                    style: TextStyle(color: Colors.white70, fontSize: 9),
-                  ),
-                ],
-              ),
+              size: 25,
             ),
+          ),
 
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          const SizedBox(width: 12),
 
-              decoration: BoxDecoration(
-                color: Colors.white,
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
 
-                borderRadius: BorderRadius.circular(9),
-              ),
+              children: [
+                Text(
+                  'Need Help?',
 
-              child: const Text(
-                'Ask',
+                  style: TextStyle(
+                    color: Colors.white,
 
-                style: TextStyle(
-                  color: Color(0xFF0866E8),
+                    fontSize: 13,
 
-                  fontSize: 10,
-
-                  fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
+
+                SizedBox(height: 3),
+
+                Text(
+                  'Ask AskUC about campus information.',
+
+                  style: TextStyle(color: Colors.white70, fontSize: 9),
+                ),
+              ],
+            ),
+          ),
+
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+
+            decoration: BoxDecoration(
+              color: Colors.white,
+
+              borderRadius: BorderRadius.circular(9),
+            ),
+
+            child: const Text(
+              'Ask',
+
+              style: TextStyle(
+                color: Color(0xFF0866E8),
+
+                fontSize: 10,
+
+                fontWeight: FontWeight.w600,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -550,6 +560,7 @@ class _HomeScreenState extends State<HomeScreen> {
         title: title,
         message: message,
         createdAt: createdAt,
+        onSelected: widget.onAnnouncementSelected,
       ),
     );
   }

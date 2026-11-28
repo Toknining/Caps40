@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 /// The FAQs admins add in the admin panel's Chatbot Knowledge Base, listed
 /// as questions. Tapping a question shows or hides its answer.
 class FaqsScreen extends StatefulWidget {
-  const FaqsScreen({super.key});
+  const FaqsScreen({super.key, this.onExit});
+
+  final VoidCallback? onExit;
 
   @override
   State<FaqsScreen> createState() => _FaqsScreenState();
@@ -38,7 +40,7 @@ class _FaqsScreenState extends State<FaqsScreen> {
         elevation: 0,
         automaticallyImplyLeading: false,
         leading: IconButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: widget.onExit ?? () => Navigator.pop(context),
           icon: const Icon(Icons.arrow_back_rounded, color: Color(0xFF20262D)),
           tooltip: 'Back',
         ),
