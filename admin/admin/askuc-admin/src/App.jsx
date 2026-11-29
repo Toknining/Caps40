@@ -23,11 +23,12 @@ import {
   checkForAdminAccount,
   closeMapStops,
   MAX_PLACE_IMAGE_LENGTH,
+  MAX_PLACE_PICTURES,
   removePlaceImage,
   resetPlaceInfo,
   savePlaceImage,
   savePlaceInfo,
-  subscribeToPlaceImage,
+  subscribeToPlaceImages,
   subscribeToPlaceInfo,
   createBlockedWord,
   createAdminAccount,
@@ -2945,20 +2946,23 @@ function OfficeInfoPanel() {
   const [form, setForm] = useState(officeForm(null));
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
-  // The selected office's uploaded picture only, so opening this page
+  // The selected place's uploaded pictures only, so opening this page
   // doesn't download every picture.
-  const [upload, setUpload] = useState(null);
+  const [uploads, setUploads] = useState([]);
+  // Which uploaded picture is shown large, by its slot.
+  const [shownSlot, setShownSlot] = useState(null);
 
   useEffect(() => {
     if (!placeId) {
       return undefined;
     }
-    setUpload(null);
-    const unsubscribe = subscribeToPlaceImage(
+    setUploads([]);
+    setShownSlot(null);
+    const unsubscribe = subscribeToPlaceImages(
       placeId,
-      setUpload,
+      setUploads,
       (subscriptionError) => {
-        console.error('Failed to load the uploaded picture:', subscriptionError);
+        console.error('Failed to load the uploaded pictures:', subscriptionError);
       },
     );
 
@@ -3012,7 +3016,12 @@ function OfficeInfoPanel() {
     }
   }
   const bundledImage = place.image ? bundledPlaceImages[place.image] : null;
-  const image = upload?.image || bundledImage;
+  const shown = uploads.find((item) => item.slot === shownSlot) || uploads[0];
+  const image = shown?.image || bundledImage;
+  const freeSlots = [];
+  for (let slot = 1; slot <= MAX_PLACE_PICTURES; slot += 1) {
+    if (!uploads.some((item) => item.slot === slot)) freeSlots.push(slot);
+  }
   const locked = loading || saving || Boolean(error);
   const updatedAt = edit?.updatedAt?.toDate?.();
 
@@ -3047,29 +3056,45 @@ function OfficeInfoPanel() {
     );
   }
 
-  function onPickPhoto(event) {
-    const file = event.target.files?.[0];
+  // Uploads each picked file into the next free picture slot.
+  function onPickPhotos(event) {
+    const files = [...(event.target.files || [])];
     event.target.value = ''; // picking the same file again still uploads it
-    if (!file) {
+    if (files.length === 0) {
       return;
     }
-    if (!file.type.startsWith('image/')) {
-      alert('Choose a picture file (JPG or PNG).');
+    if (files.some((file) => !file.type.startsWith('image/'))) {
+      alert('Choose picture files only (JPG or PNG).');
       return;
     }
+    if (files.length > freeSlots.length) {
+      alert(
+        `A place can have up to ${MAX_PLACE_PICTURES} pictures. ` +
+          `There is room for ${freeSlots.length} more.`,
+      );
+      return;
+    }
+    const slots = freeSlots.slice(0, files.length);
     run(
-      async () => savePlaceImage(place, await shrinkPhoto(file)),
-      'Picture uploaded. Students see it the next time they tap this office.',
+      async () => {
+        for (const [i, file] of files.entries()) {
+          await savePlaceImage(place, await shrinkPhoto(file), slots[i]);
+        }
+        setShownSlot(slots[0]);
+      },
+      `${files.length === 1 ? 'Picture' : `${files.length} pictures`} uploaded. ` +
+        'Students see them the next time they tap this place.',
     );
   }
 
-  function onRemovePhoto() {
-    if (!window.confirm(`Remove the uploaded picture for ${place.name}?`)) {
+  function onRemovePhoto(slot) {
+    if (!window.confirm(`Remove this picture of ${place.name}?`)) {
       return;
     }
+    const last = uploads.length === 1;
     run(
-      () => removePlaceImage(place),
-      bundledImage ? "Back to the app's own picture." : 'Picture removed.',
+      () => removePlaceImage(place, slot),
+      last && bundledImage ? "Back to the app's own picture." : 'Picture removed.',
     );
   }
 
@@ -3149,30 +3174,60 @@ function OfficeInfoPanel() {
             </div>
           )}
 
+          {uploads.length > 0 && (
+            <div className="office-info-thumbs">
+              {uploads.map((item, i) => (
+                <div
+                  key={item.slot}
+                  className={`office-info-thumb ${item === shown ? 'selected' : ''}`}
+                >
+                  <button
+                    type="button"
+                    className="office-info-thumb-pick"
+                    onClick={() => setShownSlot(item.slot)}
+                    title={`Picture ${i + 1}`}
+                  >
+                    <img src={item.image} alt={`${place.name}, picture ${i + 1}`} />
+                  </button>
+                  <button
+                    type="button"
+                    className="office-info-thumb-remove"
+                    disabled={locked}
+                    onClick={() => onRemovePhoto(item.slot)}
+                    title="Remove this picture"
+                    aria-label={`Remove picture ${i + 1}`}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="office-info-photo-actions">
-            <label className={`small-button office-info-upload ${locked ? 'disabled' : ''}`}>
-              {image ? 'Replace picture' : 'Upload picture'}
+            <label
+              className={`small-button office-info-upload ${
+                locked || freeSlots.length === 0 ? 'disabled' : ''
+              }`}
+            >
+              {uploads.length === 0 ? 'Upload pictures' : 'Add pictures'}
               <input
                 type="file"
                 accept="image/*"
-                disabled={locked}
-                onChange={onPickPhoto}
+                multiple
+                disabled={locked || freeSlots.length === 0}
+                onChange={onPickPhotos}
               />
             </label>
-            {upload && (
-              <button
-                type="button"
-                className="small-button danger"
-                disabled={locked}
-                onClick={onRemovePhoto}
-              >
-                Remove uploaded picture
-              </button>
-            )}
           </div>
           <p className="map-panel-note">
-            {upload && 'Picture uploaded in the admin.'}
-            {!upload && bundledImage && "The app's own picture."}
+            {uploads.length > 0 &&
+              `${uploads.length} of ${MAX_PLACE_PICTURES} pictures uploaded. ` +
+                'Students swipe through them in the app, in this order.'}
+            {uploads.length === 0 && bundledImage &&
+              `The app's own picture. Upload up to ${MAX_PLACE_PICTURES} to show instead.`}
+            {uploads.length === 0 && !bundledImage &&
+              `Upload up to ${MAX_PLACE_PICTURES} pictures.`}
           </p>
 
           <p className="map-panel-note">

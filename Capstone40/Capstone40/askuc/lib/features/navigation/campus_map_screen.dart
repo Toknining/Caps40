@@ -56,9 +56,9 @@ class CampusMapScreen extends StatefulWidget {
   /// Pictures and office hours shown when a place is tapped on the map.
   final PlaceInfoBook placeInfo;
 
-  /// The picture an admin uploaded for a place, or null for none; fetched
-  /// when the place is tapped. Without it, only the app's own pictures show.
-  final Future<Uint8List?> Function(MapNode place)? loadUploadedPhoto;
+  /// The pictures an admin uploaded for a place, in order; fetched when the
+  /// place is tapped. Without any, only the app's own picture shows.
+  final Future<List<Uint8List>> Function(MapNode place)? loadUploadedPhotos;
 
   /// Called each time a pathway is shown, e.g. to record the search.
   final void Function(MapNode from, MapNode to)? onRouteShown;
@@ -78,7 +78,7 @@ class CampusMapScreen extends StatefulWidget {
     this.closedIds = const {},
     this.closureReasons = const {},
     this.placeInfo = const PlaceInfoBook.empty(),
-    this.loadUploadedPhoto,
+    this.loadUploadedPhotos,
     this.onRouteShown,
     this.onBack,
     this.routeRequests,
@@ -275,7 +275,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
       builder: (_) => _PlaceActions(
         place: place,
         info: widget.placeInfo.of(place),
-        upload: widget.loadUploadedPhoto?.call(place),
+        uploads: widget.loadUploadedPhotos?.call(place),
       ),
     );
     if (end == null || !mounted) return;
@@ -416,8 +416,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
       onPickStart: () => _pick(_End.start),
       onPickDestination: () => _pick(_End.destination),
       onGenerate: _generateRoute,
-      onClear:
-          _start == null && _destination == null && _routeIds.isEmpty
+      onClear: _start == null && _destination == null && _routeIds.isEmpty
           ? null
           : _clearRoute,
     );
@@ -1347,9 +1346,9 @@ class _PlaceActions extends StatelessWidget {
   final MapNode place;
   final PlaceInfo? info;
 
-  /// The picture an admin uploaded, if any; it shows instead of the app's.
-  final Future<Uint8List?>? upload;
-  const _PlaceActions({required this.place, this.info, this.upload});
+  /// The pictures an admin uploaded, if any; they show instead of the app's.
+  final Future<List<Uint8List>>? uploads;
+  const _PlaceActions({required this.place, this.info, this.uploads});
 
   @override
   Widget build(BuildContext context) {
@@ -1367,7 +1366,7 @@ class _PlaceActions extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _PlacePicture(asset: image, upload: upload, name: place.name),
+              _PlacePicture(asset: image, uploads: uploads, name: place.name),
               Text(
                 place.name,
                 style: const TextStyle(
@@ -1407,88 +1406,173 @@ class _PlaceActions extends StatelessWidget {
   }
 }
 
-/// The admin's uploaded picture for a place when there is one, otherwise
+/// The admin's uploaded pictures for a place when there are any, otherwise
 /// the app's own [asset]; nothing when there is neither.
 class _PlacePicture extends StatelessWidget {
   final String? asset;
-  final Future<Uint8List?>? upload;
+  final Future<List<Uint8List>>? uploads;
   final String name;
   const _PlacePicture({
     required this.asset,
-    required this.upload,
+    required this.uploads,
     required this.name,
   });
 
   @override
   Widget build(BuildContext context) {
     final asset = this.asset;
-    return FutureBuilder<Uint8List?>(
-      future: upload,
+    return FutureBuilder<List<Uint8List>>(
+      future: uploads,
       builder: (context, snapshot) {
-        final bytes = snapshot.data;
-        final ImageProvider? image = bytes != null
-            ? MemoryImage(bytes)
-            : asset != null
-            ? AssetImage(asset)
-            : null;
-        if (image == null) return const SizedBox.shrink();
+        final uploaded = snapshot.data ?? const <Uint8List>[];
+        final images = <ImageProvider>[
+          for (final bytes in uploaded) MemoryImage(bytes),
+          if (uploaded.isEmpty && asset != null) AssetImage(asset),
+        ];
+        if (images.isEmpty) return const SizedBox.shrink();
         return Padding(
           padding: const EdgeInsets.only(bottom: 12),
-          child: _PlacePhoto(image: image, name: name),
+          child: _PlacePhotos(images: images, name: name),
         );
       },
     );
   }
 }
 
-/// A place's picture. Tapping it shows the whole picture, zoomable. A
-/// picture that can't be loaded is skipped.
-class _PlacePhoto extends StatelessWidget {
-  final ImageProvider image;
+/// A place's pictures, swiped through side to side when there are several,
+/// with a dot for each. Tapping one shows the whole picture, zoomable. A
+/// picture that can't be loaded is left blank.
+class _PlacePhotos extends StatefulWidget {
+  final List<ImageProvider> images;
   final String name;
-  const _PlacePhoto({required this.image, required this.name});
+  const _PlacePhotos({required this.images, required this.name});
+
+  @override
+  State<_PlacePhotos> createState() => _PlacePhotosState();
+}
+
+class _PlacePhotosState extends State<_PlacePhotos> {
+  int _page = 0;
+
+  void _showWhole(int first) {
+    final images = widget.images;
+    showDialog<void>(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(12),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            PageView(
+              controller: PageController(initialPage: first),
+              children: [
+                for (final image in images)
+                  InteractiveViewer(
+                    maxScale: 4,
+                    child: Center(child: Image(image: image)),
+                  ),
+              ],
+            ),
+            Positioned(
+              top: 4,
+              right: 4,
+              child: IconButton(
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.close, color: Colors.white),
+                tooltip: 'Close',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final images = widget.images;
+    final many = images.length > 1;
     return Semantics(
-      label: 'Picture of $name',
+      label: many
+          ? 'Pictures of ${widget.name}, ${_page + 1} of ${images.length}'
+          : 'Picture of ${widget.name}',
       button: true,
-      child: GestureDetector(
-        onTap: () => showDialog<void>(
-          context: context,
-          builder: (context) => Dialog(
-            backgroundColor: Colors.black,
-            insetPadding: const EdgeInsets.all(12),
-            clipBehavior: Clip.antiAlias,
-            child: Stack(
-              children: [
-                InteractiveViewer(
-                  maxScale: 4,
-                  child: Center(child: Image(image: image)),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: SizedBox(
+          height: 190,
+          child: Stack(
+            children: [
+              PageView.builder(
+                itemCount: images.length,
+                onPageChanged: (page) => setState(() => _page = page),
+                itemBuilder: (context, i) => GestureDetector(
+                  onTap: () => _showWhole(i),
+                  child: Image(
+                    image: images[i],
+                    height: 190,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    // A little above the middle, where door signs usually are.
+                    alignment: const Alignment(0, -0.25),
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+              if (many) ...[
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      '${_page + 1} / ${images.length}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
                 ),
                 Positioned(
-                  top: 4,
-                  right: 4,
-                  child: IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close, color: Colors.white),
-                    tooltip: 'Close',
+                  left: 0,
+                  right: 0,
+                  bottom: 8,
+                  child: IgnorePointer(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (var i = 0; i < images.length; i++)
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            margin: const EdgeInsets.symmetric(horizontal: 3),
+                            width: i == _page ? 16 : 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(
+                                alpha: i == _page ? 1 : 0.6,
+                              ),
+                              borderRadius: BorderRadius.circular(3),
+                              boxShadow: const [
+                                BoxShadow(color: Colors.black26, blurRadius: 3),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ],
-            ),
-          ),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: Image(
-            image: image,
-            height: 190,
-            width: double.infinity,
-            fit: BoxFit.cover,
-            // A little above the middle, where door signs usually are.
-            alignment: const Alignment(0, -0.25),
-            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            ],
           ),
         ),
       ),

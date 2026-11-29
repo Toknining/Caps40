@@ -104,20 +104,22 @@ Stream<Map<String, PlaceInfo>> _placeInfoEdits() => FirebaseFirestore.instance
       debugPrint('Failed to load office information: $error');
     });
 
-/// The picture an admin uploaded for [place] (Firestore placeImages, a
-/// JPEG data URL), or null when there is none or it can't load.
-Future<Uint8List?> _uploadedPhoto(MapNode place) async {
+/// The pictures an admin uploaded for [place] (Firestore placeImages, each a
+/// JPEG data URL), in order; empty when there are none or they can't load.
+Future<List<Uint8List>> _uploadedPhotos(MapNode place) async {
+  final images = FirebaseFirestore.instance.collection('placeImages');
   try {
-    final doc = await FirebaseFirestore.instance
-        .collection('placeImages')
-        .doc(place.id)
-        .get();
-    final dataUrl = doc.data()?['image'] as String?;
-    if (dataUrl == null) return null;
-    return base64Decode(dataUrl.substring(dataUrl.indexOf(',') + 1));
+    final docs = await Future.wait([
+      for (final id in placePictureIds(place.id)) images.doc(id).get(),
+    ]);
+    return [
+      for (final doc in docs)
+        if (doc.data()?['image'] case final String dataUrl)
+          base64Decode(dataUrl.substring(dataUrl.indexOf(',') + 1)),
+    ];
   } catch (error) {
-    debugPrint('Failed to load the uploaded picture: $error');
-    return null;
+    debugPrint('Failed to load the uploaded pictures: $error');
+    return const [];
   }
 }
 
@@ -204,7 +206,7 @@ class _MapScreenState extends State<MapScreen> {
                 closedIds: closed,
                 closureReasons: reasons,
                 placeInfo: placeInfo.withEdits(edits.data ?? const {}),
-                loadUploadedPhoto: _uploadedPhoto,
+                loadUploadedPhotos: _uploadedPhotos,
                 onRouteShown: _recordNavigationSearch,
                 onBack: canGoBack ? () => Navigator.pop(context) : null,
                 routeRequests: routeRequests,

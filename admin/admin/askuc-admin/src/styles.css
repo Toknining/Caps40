@@ -2111,6 +2111,63 @@ input {
   }
 }
 
+/* The place's uploaded pictures, in the order students swipe through them. */
+.office-info-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.office-info-thumb {
+  position: relative;
+  width: 64px;
+  height: 48px;
+}
+
+.office-info-thumb-pick {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  overflow: hidden;
+  background: none;
+  cursor: pointer;
+}
+
+.office-info-thumb.selected .office-info-thumb-pick {
+  border-color: #0866e8;
+}
+
+.office-info-thumb-pick img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.office-info-thumb-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #dc2626;
+  color: #fff;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.office-info-thumb-remove:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .office-info-photo-actions {
   display: flex;
   flex-wrap: wrap;

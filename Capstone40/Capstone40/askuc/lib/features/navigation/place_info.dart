@@ -8,6 +8,18 @@ import '../../widgets/tilted_campus_map.dart';
 /// Where the place pictures live; [PlaceInfo.image] is a file name in here.
 const placeImageFolder = 'assets/place_info/images';
 
+/// How many pictures an admin can upload for one place.
+const maxPlacePictures = 5;
+
+/// The Firestore placeImages documents that can hold [placeId]'s uploaded
+/// pictures, in order. Each picture is its own document, since one can be
+/// most of the 1 MB a document holds. The first is the place's own id, so
+/// pictures uploaded before there could be several still show first.
+List<String> placePictureIds(String placeId) => [
+  placeId,
+  for (var i = 2; i <= maxPlacePictures; i++) '${placeId}__$i',
+];
+
 /// What the map tells about a place when it is tapped: a picture and its
 /// office hours. Every field is optional; what is left empty isn't shown.
 class PlaceInfo {

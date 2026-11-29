@@ -650,21 +650,49 @@ export async function resetPlaceInfo(place) {
   await deleteDoc(doc(db, 'placeInfo', place.id));
 }
 
-// The picture an admin uploaded for one place, or null for none. Each is a
-// shrunken JPEG kept as a data URL, since the project has no Cloud Storage
-// on the free plan. Only the one place is downloaded, not every picture.
-export function subscribeToPlaceImage(placeId, callback, onError) {
-  return onSnapshot(
-    doc(db, 'placeImages', placeId),
-    (docSnap) => callback(docSnap.exists() ? { id: docSnap.id, ...docSnap.data() } : null),
-    onError,
+// How many pictures one place can have.
+export const MAX_PLACE_PICTURES = 5;
+
+// The placeImages document for a place's picture number `slot` (1 to
+// MAX_PLACE_PICTURES). Each picture is its own document, since one can be
+// most of the 1 MB a document holds. Picture 1 is the place's own id, so
+// pictures uploaded before there could be several still show first. The app
+// reads the same ids.
+export function placePictureId(placeId, slot) {
+  return slot === 1 ? placeId : `${placeId}__${slot}`;
+}
+
+// The pictures an admin uploaded for one place, in order, as
+// [{ slot, image, ... }]. Each is a shrunken JPEG kept as a data URL, since
+// the project has no Cloud Storage on the free plan. Only the one place is
+// downloaded, not every picture.
+export function subscribeToPlaceImages(placeId, callback, onError) {
+  const found = new Map();
+  const report = () => callback(
+    [...found.values()].sort((a, b) => a.slot - b.slot),
   );
+  const unsubscribes = [];
+  for (let slot = 1; slot <= MAX_PLACE_PICTURES; slot += 1) {
+    unsubscribes.push(onSnapshot(
+      doc(db, 'placeImages', placePictureId(placeId, slot)),
+      (docSnap) => {
+        if (docSnap.exists()) {
+          found.set(slot, { slot, id: docSnap.id, ...docSnap.data() });
+        } else {
+          found.delete(slot);
+        }
+        report();
+      },
+      onError,
+    ));
+  }
+  return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
 }
 
 // The biggest data URL saved, well under Firestore's 1 MB per document.
 export const MAX_PLACE_IMAGE_LENGTH = 700000;
 
-export async function savePlaceImage(place, dataUrl) {
+export async function savePlaceImage(place, dataUrl, slot = 1) {
   if (!dataUrl.startsWith('data:image/jpeg;base64,')) {
     throw new Error('The picture must be a JPEG.');
   }
@@ -672,16 +700,16 @@ export async function savePlaceImage(place, dataUrl) {
     throw new Error('The picture is too large, even after shrinking it.');
   }
 
-  await setDoc(doc(db, 'placeImages', place.id), {
+  await setDoc(doc(db, 'placeImages', placePictureId(place.id, slot)), {
     name: place.name,
     image: dataUrl,
     updatedAt: serverTimestamp(),
   });
 }
 
-// Back to the picture bundled with the app.
-export async function removePlaceImage(place) {
-  await deleteDoc(doc(db, 'placeImages', place.id));
+// Removes one uploaded picture. With none left, the app shows its own.
+export async function removePlaceImage(place, slot = 1) {
+  await deleteDoc(doc(db, 'placeImages', placePictureId(place.id, slot)));
 }
 
 export async function adminSignIn(email, password, rememberMe = true) {

@@ -43,7 +43,7 @@ void main() {
     WidgetTester tester, {
     Set<String> closed = const {},
     Map<String, String> reasons = const {},
-    Future<Uint8List?> Function(MapNode place)? loadUploadedPhoto,
+    Future<List<Uint8List>> Function(MapNode place)? loadUploadedPhotos,
     ValueNotifier<RouteRequest?>? routeRequests,
   }) async {
     tester.view.physicalSize = const Size(393 * 2, 852 * 2);
@@ -79,7 +79,7 @@ void main() {
           closedIds: closed,
           closureReasons: reasons,
           placeInfo: placeInfo,
-          loadUploadedPhoto: loadUploadedPhoto,
+          loadUploadedPhotos: loadUploadedPhotos,
           routeRequests: routeRequests,
           onRouteShown: (from, to) => shown.add('${from.name} -> ${to.name}'),
         ),
@@ -545,6 +545,36 @@ void main() {
       expect(placeInfo.of(dean)!.hours, hasLength(2));
     });
 
+    testWidgets('several uploaded pictures are swiped through', (
+      tester,
+    ) async {
+      final dean = named('CICS Dean Office');
+      final first = Uint8List.fromList([1, 2, 3]);
+      final second = Uint8List.fromList([4, 5, 6]);
+      await pumpScreen(
+        tester,
+        loadUploadedPhotos: (place) async => [first, second],
+      );
+      mapIn(tester).controller!.centerOn(dean.id, zoom: 1.3);
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(find.byType(TiltedCampusMap)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 / 2'), findsOneWidget);
+      await tester.drag(find.byType(PageView), const Offset(-300, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 2'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Image &&
+              w.image is MemoryImage &&
+              (w.image as MemoryImage).bytes == second,
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets("an admin's uploaded picture shows instead of the app's", (
       tester,
     ) async {
@@ -553,9 +583,9 @@ void main() {
       final asked = <String>[];
       await pumpScreen(
         tester,
-        loadUploadedPhoto: (place) async {
+        loadUploadedPhotos: (place) async {
           asked.add(place.name);
-          return uploaded;
+          return [uploaded];
         },
       );
       mapIn(tester).controller!.centerOn(dean.id, zoom: 1.3);
