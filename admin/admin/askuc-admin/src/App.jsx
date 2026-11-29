@@ -512,6 +512,8 @@ function AdminLayout({
 
           {activePage === 'Content' && <ContentPage />}
 
+          {activePage === 'Inquiries' && <InquiriesPage />}
+
           {activePage === 'Users' && <UsersPage />}
 
           {activePage === 'Admin Staff' && <AdminStaffPage />}
@@ -557,6 +559,10 @@ function Sidebar({
     {
       name: 'Content',
       icon: '▤',
+    },
+    {
+      name: 'Inquiries',
+      icon: '✉',
     },
     {
       name: 'Users',
@@ -2882,6 +2888,18 @@ const bundledPlaceImages = Object.fromEntries(
 );
 const officeDefaults = placeInfoDefaults.places || [];
 
+// Place types an admin can add information and a picture to, keyed by the
+// map node's kind in campus_graph.json.
+const placeKindLabels = {
+  office: 'Offices',
+  lab: 'Labs',
+  facility: 'Facilities',
+  entrance: 'Entrances',
+};
+const placeKindById = Object.fromEntries(
+  campusGraph.nodes.map((node) => [node.id, node.kind]),
+);
+
 // Shrinks a photo to at most 900 px wide as a JPEG data URL small enough
 // for one Firestore document, lowering the quality until it fits. The
 // browser turns phone photos upright as it reads them.
@@ -2923,6 +2941,7 @@ function OfficeInfoPanel() {
   const [placeId, setPlaceId] = useState(
     (officeDefaults.find((place) => place.name === 'CICS Dean Office') || officeDefaults[0])?.id,
   );
+  const [kindFilter, setKindFilter] = useState('all');
   const [form, setForm] = useState(officeForm(null));
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -2978,7 +2997,20 @@ function OfficeInfoPanel() {
     return null;
   }
 
-  const floors = [...new Set(officeDefaults.map((item) => item.floor))];
+  const pickable = kindFilter === 'all'
+    ? officeDefaults
+    : officeDefaults.filter((item) => placeKindById[item.id] === kindFilter);
+  const floors = [...new Set(pickable.map((item) => item.floor))];
+
+  function changeKindFilter(kind) {
+    setKindFilter(kind);
+    setMessage('');
+    const stillShown = kind === 'all' || placeKindById[placeId] === kind;
+    if (!stillShown) {
+      const first = officeDefaults.find((item) => placeKindById[item.id] === kind);
+      if (first) setPlaceId(first.id);
+    }
+  }
   const bundledImage = place.image ? bundledPlaceImages[place.image] : null;
   const image = upload?.image || bundledImage;
   const locked = loading || saving || Boolean(error);
@@ -3052,10 +3084,10 @@ function OfficeInfoPanel() {
     <section className="map-preview office-info">
       <div className="map-preview-header">
         <div>
-          <h3>Office Information</h3>
+          <h3>Place Information</h3>
           <p>
-            Office hours, lunch break and notes students see when they tap an office
-            on the map. Changes show in the app right away.
+            Pictures, hours, lunch break and notes students see when they tap an office,
+            lab, facility or entrance on the map. Changes show in the app right away.
           </p>
         </div>
       </div>
@@ -3069,7 +3101,23 @@ function OfficeInfoPanel() {
       <div className="office-info-body">
         <div className="office-info-side">
           <div className="form-group">
-            <label htmlFor="office-picker">Office</label>
+            <label htmlFor="place-kind-picker">Type</label>
+            <select
+              id="place-kind-picker"
+              value={kindFilter}
+              onChange={(event) => changeKindFilter(event.target.value)}
+            >
+              <option value="all">All places ({officeDefaults.length})</option>
+              {Object.entries(placeKindLabels).map(([kind, label]) => (
+                <option key={kind} value={kind}>
+                  {label} ({officeDefaults.filter((item) => placeKindById[item.id] === kind).length})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="office-picker">Place</label>
             <select
               id="office-picker"
               value={placeId}
@@ -3080,7 +3128,7 @@ function OfficeInfoPanel() {
             >
               {floors.map((floorName) => (
                 <optgroup key={floorName} label={floorName}>
-                  {officeDefaults
+                  {pickable
                     .filter((item) => item.floor === floorName)
                     .map((item) => (
                       <option key={item.id} value={item.id}>
@@ -3305,6 +3353,302 @@ function FeedbackPage() {
                     </time>
                   </div>
                   <p>{typeof item.message === 'string' ? item.message : 'No written feedback provided.'}</p>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/* ============================================================
+   INQUIRY MONITORING
+   Reads the questions students send the chatbot (chatbotQueries), so
+   admins can spot what is asked most and turn it into an FAQ.
+============================================================ */
+
+const inquiryTopicLabels = {
+  library_location: 'Library location',
+  opening_hours: 'Opening hours',
+  office_contact: 'Office contact',
+  announcements: 'Announcements',
+  faq: 'FAQ',
+  general: 'General',
+};
+
+function inquiryTopicLabel(intent) {
+  if (!intent) return 'General';
+  return inquiryTopicLabels[intent]
+    || intent.replace(/_/g, ' ').replace(/^./, (letter) => letter.toUpperCase());
+}
+
+// Same question typed slightly differently counts once: case, spacing and
+// trailing punctuation are ignored.
+function normalizeInquiry(text) {
+  return text.toLowerCase().replace(/\s+/g, ' ').replace(/[?!.,\s]+$/, '').trim();
+}
+
+function InquiriesPage() {
+  const [queries, setQueries] = useState([]);
+  const [students, setStudents] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [topic, setTopic] = useState('all');
+  const [faqDraft, setFaqDraft] = useState(null);
+  const [savingFaq, setSavingFaq] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    const unsubscribe = subscribeToChatbotQueries(
+      (items) => {
+        setQueries(
+          [...items].sort(
+            (a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0),
+          ),
+        );
+        setLoading(false);
+        setError('');
+      },
+      (subscriptionError) => {
+        console.error('Failed to load inquiries:', subscriptionError);
+        setError('Could not load inquiries. Check your connection and Firestore permissions.');
+        setLoading(false);
+      },
+    );
+
+    getStudents()
+      .then((list) => {
+        setStudents(Object.fromEntries(list.map((student) => [student.id, student])));
+      })
+      .catch((loadError) => console.error('Failed to load student names:', loadError));
+
+    return () => unsubscribe();
+  }, []);
+
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const todayCount = queries.filter((item) => {
+    const createdAt = item.createdAt?.toDate?.();
+    return createdAt && createdAt >= startOfToday;
+  }).length;
+
+  const topicCounts = {};
+  queries.forEach((item) => {
+    const key = item.intent || 'general';
+    topicCounts[key] = (topicCounts[key] || 0) + 1;
+  });
+  const topTopic = Object.entries(topicCounts).sort((a, b) => b[1] - a[1])[0];
+
+  const askedCounts = new Map();
+  queries.forEach((item) => {
+    if (typeof item.question !== 'string' || !item.question.trim()) return;
+    const key = normalizeInquiry(item.question);
+    const entry = askedCounts.get(key) || { question: item.question.trim(), count: 0 };
+    entry.count += 1;
+    askedCounts.set(key, entry);
+  });
+  const mostAsked = [...askedCounts.values()]
+    .filter((entry) => entry.count > 1)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5);
+
+  const searchText = search.trim().toLowerCase();
+  const filtered = queries.filter((item) => {
+    if (topic !== 'all' && (item.intent || 'general') !== topic) return false;
+    if (!searchText) return true;
+    const student = students[item.userId];
+    const haystack = [
+      item.question,
+      student?.firstName,
+      student?.lastName,
+      student?.studentId,
+    ].filter(Boolean).join(' ').toLowerCase();
+    return haystack.includes(searchText);
+  });
+  const shown = filtered.slice(0, 200);
+
+  async function saveFaq(event) {
+    event.preventDefault();
+    if (!faqDraft) return;
+    setSavingFaq(true);
+    try {
+      await createFaq({ question: faqDraft.question, answer: faqDraft.answer });
+      setNotice(`Added to the FAQs: "${faqDraft.question.trim()}"`);
+      setFaqDraft(null);
+    } catch (saveError) {
+      console.error('Failed to add FAQ:', saveError);
+      setNotice('Could not add the FAQ. Please try again.');
+    } finally {
+      setSavingFaq(false);
+    }
+  }
+
+  function startFaq(question) {
+    setNotice('');
+    setFaqDraft({ question, answer: '' });
+  }
+
+  return (
+    <div className="module-page">
+      <div className="module-heading">
+        <div>
+          <h1>Inquiry Monitoring</h1>
+          <p>Questions students ask the AskUC chatbot, newest first.</p>
+        </div>
+      </div>
+
+      <div className="feedback-summary inquiry-summary">
+        <div className="feedback-summary-card">
+          <span>Total inquiries</span>
+          <strong>{loading ? '—' : queries.length}</strong>
+        </div>
+        <div className="feedback-summary-card">
+          <span>Asked today</span>
+          <strong>{loading ? '—' : todayCount}</strong>
+        </div>
+        <div className="feedback-summary-card">
+          <span>Most common topic</span>
+          <strong>{loading || !topTopic ? '—' : inquiryTopicLabel(topTopic[0])}</strong>
+        </div>
+      </div>
+
+      {notice && <div className="inquiry-notice" role="status">{notice}</div>}
+
+      {faqDraft && (
+        <section className="feedback-list-card inquiry-faq-card">
+          <div className="announcement-card-header compact">
+            <div>
+              <h3>Add as FAQ</h3>
+              <p>The chatbot will use this answer for similar questions.</p>
+            </div>
+          </div>
+          <form onSubmit={saveFaq} className="announcement-form">
+            <div className="form-group">
+              <label>Question</label>
+              <input
+                type="text"
+                value={faqDraft.question}
+                onChange={(event) => setFaqDraft({ ...faqDraft, question: event.target.value })}
+                required
+              />
+            </div>
+            <div className="form-group">
+              <label>Answer</label>
+              <textarea
+                value={faqDraft.answer}
+                onChange={(event) => setFaqDraft({ ...faqDraft, answer: event.target.value })}
+                rows="4"
+                placeholder="Type the official answer..."
+                required
+              />
+            </div>
+            <div className="announcement-action-row">
+              <button type="submit" className="login-button" disabled={savingFaq}>
+                {savingFaq ? 'Saving...' : 'Add FAQ'}
+              </button>
+              <button type="button" className="secondary-button" onClick={() => setFaqDraft(null)}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {mostAsked.length > 0 && (
+        <section className="feedback-list-card inquiry-section">
+          <div className="announcement-card-header compact">
+            <div>
+              <h3>Most Asked Questions</h3>
+              <p>Questions asked more than once. Add an FAQ so the chatbot answers them the same way every time.</p>
+            </div>
+          </div>
+          <div className="feedback-list">
+            {mostAsked.map((entry) => (
+              <div className="feedback-item inquiry-asked" key={entry.question}>
+                <p>{entry.question}</p>
+                <span className="inquiry-count">{entry.count}×</span>
+                <button type="button" className="secondary-button" onClick={() => startFaq(entry.question)}>
+                  Add as FAQ
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="feedback-list-card inquiry-section">
+        <div className="announcement-card-header compact">
+          <div>
+            <h3>Student Inquiries</h3>
+            <p>
+              {loading
+                ? 'Loading...'
+                : `Showing ${shown.length} of ${filtered.length} inquir${filtered.length === 1 ? 'y' : 'ies'}.`}
+            </p>
+          </div>
+        </div>
+
+        <div className="inquiry-filters">
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search question, student name or ID..."
+          />
+          <select value={topic} onChange={(event) => setTopic(event.target.value)}>
+            <option value="all">All topics</option>
+            {Object.keys(topicCounts).sort().map((key) => (
+              <option key={key} value={key}>
+                {inquiryTopicLabel(key)} ({topicCounts[key]})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {error ? (
+          <div className="feedback-state feedback-error" role="alert">{error}</div>
+        ) : loading ? (
+          <div className="feedback-state">Loading inquiries...</div>
+        ) : shown.length === 0 ? (
+          <div className="feedback-state">
+            {queries.length === 0 ? 'No inquiries yet.' : 'No inquiries match your search.'}
+          </div>
+        ) : (
+          <div className="feedback-list">
+            {shown.map((item) => {
+              const student = students[item.userId];
+              const name = student
+                ? `${student.firstName || ''} ${student.lastName || ''}`.trim() || 'Student'
+                : 'Student';
+              const createdAt = item.createdAt?.toDate?.();
+              const hasQuestion = typeof item.question === 'string' && item.question.trim();
+
+              return (
+                <article className="feedback-item" key={item.id}>
+                  <div className="feedback-item-heading">
+                    <div>
+                      <strong>{name}</strong>
+                      {student?.studentId && <span className="inquiry-meta"> · {student.studentId}</span>}
+                      <div className="inquiry-tags">
+                        <span className="inquiry-tag">{inquiryTopicLabel(item.intent)}</span>
+                        {item.language && <span className="inquiry-tag muted">{item.language}</span>}
+                      </div>
+                    </div>
+                    <time>{createdAt ? createdAt.toLocaleString() : 'Date unavailable'}</time>
+                  </div>
+                  {hasQuestion ? (
+                    <div className="inquiry-question">
+                      <p>{item.question}</p>
+                      <button type="button" className="secondary-button" onClick={() => startFaq(item.question.trim())}>
+                        Add as FAQ
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="inquiry-missing">Question text not recorded (asked before inquiry monitoring was added).</p>
+                  )}
                 </article>
               );
             })}
