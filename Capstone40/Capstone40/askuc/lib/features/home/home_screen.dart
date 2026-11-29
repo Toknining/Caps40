@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/routes.dart';
 import '../announcements/announcements_screen.dart';
+import '../../widgets/askuc_bot_icon.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -191,6 +192,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       context,
 
                       icon: Icons.chat_bubble,
+                      iconWidget: const AskucBotIcon(size: 26),
 
                       title: 'AI Assistant',
 
@@ -345,12 +347,8 @@ class _HomeScreenState extends State<HomeScreen> {
               borderRadius: BorderRadius.circular(13),
             ),
 
-            child: const Icon(
-              Icons.auto_awesome,
-
-              color: Colors.white,
-
-              size: 25,
+            child: const Center(
+              child: AskucBotIcon(size: 32, color: Colors.white),
             ),
           ),
 
@@ -417,6 +415,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _quickActionCard(
     BuildContext context, {
     required IconData icon,
+    Widget? iconWidget,
     required String title,
     required String subtitle,
     required VoidCallback onTap,
@@ -453,7 +452,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 borderRadius: BorderRadius.circular(10),
               ),
 
-              child: Icon(icon, color: const Color(0xFF0866E8), size: 20),
+              child: Center(
+                child:
+                    iconWidget ??
+                    Icon(icon, color: const Color(0xFF0866E8), size: 20),
+              ),
             ),
 
             const Spacer(),

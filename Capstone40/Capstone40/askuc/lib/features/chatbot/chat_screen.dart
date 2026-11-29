@@ -9,6 +9,7 @@ import '../../services/askuc_assistant.dart';
 import '../../services/campus_places.dart';
 import '../../widgets/tilted_campus_map.dart' show floorName;
 import '../navigation/route_request.dart';
+import '../../widgets/askuc_bot_icon.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key}) : onClose = null, onNavigate = null;
@@ -179,7 +180,8 @@ class _ChatScreenState extends State<ChatScreen> {
     final language = _recognizeLanguage(message);
     final reply = await _assistant.reply(message);
     final destination = await _destinationIn(message, reply?.place);
-    final answer = reply?.text ??
+    final answer =
+        reply?.text ??
         (destination != null
             ? _whereIs(destination, language)
             : await _findKnowledgeBaseAnswer(message) ??
@@ -305,7 +307,10 @@ class _ChatScreenState extends State<ChatScreen> {
     ];
     return [
       for (final gate in gates)
-        _ChatChoice(label: gate.name, onTap: () => _sendQuickQuestion(gate.name)),
+        _ChatChoice(
+          label: gate.name,
+          onTap: () => _sendQuickQuestion(gate.name),
+        ),
       _ChatChoice(
         label: switch (_askLanguage) {
           'Cebuano' => 'Pili sa mapa',
@@ -1019,11 +1024,7 @@ class _ChatScreenState extends State<ChatScreen> {
               borderRadius: BorderRadius.circular(17),
             ),
 
-            child: const Icon(
-              Icons.auto_awesome,
-              color: Color(0xFF0866E8),
-              size: 29,
-            ),
+            child: const Center(child: AskucBotIcon(size: 34)),
           ),
 
           const SizedBox(width: 13),
@@ -1122,11 +1123,7 @@ class _ChatScreenState extends State<ChatScreen> {
               shape: BoxShape.circle,
             ),
 
-            child: const Icon(
-              Icons.auto_awesome,
-              color: Color(0xFF0866E8),
-              size: 19,
-            ),
+            child: const Center(child: AskucBotIcon(size: 22)),
           ),
 
           const SizedBox(width: 10),
@@ -1361,11 +1358,7 @@ class _ChatScreenState extends State<ChatScreen> {
               shape: BoxShape.circle,
             ),
 
-            child: const Icon(
-              Icons.auto_awesome,
-              color: Color(0xFF0866E8),
-              size: 19,
-            ),
+            child: const Center(child: AskucBotIcon(size: 22)),
           ),
 
           const SizedBox(width: 10),

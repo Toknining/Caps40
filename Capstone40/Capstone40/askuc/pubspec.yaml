@@ -41,6 +41,7 @@ flutter:
   assets:
     - assets/campus_graph.json
     - assets/floorplans/
+    - assets/images/
     - assets/place_info/place_info.json
     - assets/place_info/images/
     - assets/sounds/

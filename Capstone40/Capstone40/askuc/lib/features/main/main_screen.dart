@@ -10,6 +10,7 @@ import '../home/home_screen.dart';
 import '../navigation/map_screen.dart';
 import '../settings/settings_screen.dart';
 import '../../services/notification_settings.dart';
+import '../../widgets/askuc_bot_icon.dart';
 
 typedef _SelectedAnnouncement = ({
   String id,
@@ -358,7 +359,9 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
             ],
           ),
 
-          child: const Icon(Icons.auto_awesome, color: Colors.white, size: 29),
+          child: const Center(
+            child: AskucBotIcon(size: 36, color: Colors.white),
+          ),
         ),
       ),
     );
