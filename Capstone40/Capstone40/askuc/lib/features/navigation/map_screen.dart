@@ -9,6 +9,7 @@ import '../../widgets/tilted_campus_map.dart';
 import 'campus_map_screen.dart';
 import 'pathway_tree.dart';
 import 'place_info.dart';
+import 'route_request.dart';
 
 /// Floor plans shown on the map. width and height must be each image's real
 /// pixel size, or every node lands in the wrong place. Plans may be drawn at
@@ -206,6 +207,7 @@ class _MapScreenState extends State<MapScreen> {
                 loadUploadedPhoto: _uploadedPhoto,
                 onRouteShown: _recordNavigationSearch,
                 onBack: canGoBack ? () => Navigator.pop(context) : null,
+                routeRequests: routeRequests,
               ),
             );
           },

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -277,5 +278,72 @@ void main() {
     }
     // 4F's plan image was drawn about 2.3 times as big as the others.
     expect(plan(4).scale / plan(5).scale, closeTo(0.44, 0.01));
+  });
+
+  group('tidyRoute', () {
+    MapNode hall(String id, double x, double y) =>
+        MapNode(id: id, name: id, floor: 0, x: x, y: y, kind: 'hall');
+    List<String> ids(List<MapNode> nodes) => [for (final n in nodes) n.id];
+    bool open(MapNode a, MapNode b) => true;
+
+    test('straightens a wobbly corridor into one line', () {
+      final walk = [
+        hall('a', 0, 0),
+        hall('b', 30, 6),
+        hall('c', 60, -5),
+        hall('d', 90, 4),
+        hall('e', 120, 0),
+      ];
+      expect(ids(tidyRoute(walk, clear: open)), ['a', 'e']);
+    });
+
+    test('keeps a real corner', () {
+      final walk = [
+        hall('a', 0, 0),
+        hall('b', 30, 0),
+        hall('corner', 60, 0),
+        hall('d', 60, 30),
+        hall('e', 60, 60),
+      ];
+      expect(ids(tidyRoute(walk, clear: open)), ['a', 'corner', 'e']);
+    });
+
+    test('never cuts through a wall', () {
+      final walk = [
+        hall('a', 0, 0),
+        hall('b', 30, 6),
+        hall('c', 60, 0),
+      ];
+      expect(
+        ids(tidyRoute(walk, clear: (a, b) => false)),
+        ['a', 'b', 'c'],
+      );
+    });
+
+    test('never leaves out a room, door or stairs', () {
+      final walk = [
+        hall('a', 0, 0),
+        const MapNode(id: 'door', name: 'Door', floor: 0, x: 30, y: 2),
+        hall('e', 60, 0),
+      ];
+      expect(ids(tidyRoute(walk, clear: open)), ['a', 'door', 'e']);
+    });
+  });
+
+  test('FloorWalls sees a wall drawn across the way', () {
+    // A 60 x 60 white image with a dark wall down the middle, x 29 to 31.
+    const size = 60;
+    final rgba = Uint8List(size * size * 4);
+    for (var i = 0; i < size * size; i++) {
+      final dark = (i % size - 30).abs() <= 1;
+      rgba.setAll(i * 4, dark ? [40, 40, 40, 255] : [255, 255, 255, 255]);
+    }
+    const plan = FloorPlan(floor: 0, asset: 'x.png', width: 60, height: 60);
+    final walls = FloorWalls.fromRgba(plan, size, size, rgba);
+
+    expect(walls.clear(const Offset(5, 10), const Offset(55, 10)), isFalse);
+    expect(walls.clear(const Offset(5, 10), const Offset(5, 50)), isTrue);
+    // Too close beside the wall counts as touching it.
+    expect(walls.clear(const Offset(26, 5), const Offset(26, 55)), isFalse);
   });
 }

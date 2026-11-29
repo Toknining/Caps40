@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../widgets/tilted_campus_map.dart';
 import 'pathway_tree.dart';
 import 'place_info.dart';
+import 'route_request.dart';
 
 /// Campus Map tab: the 2.5D map on top, then the starting point, destination
 /// and GENERATE ROUTE, laid out like the first Map tab design.
@@ -65,6 +66,10 @@ class CampusMapScreen extends StatefulWidget {
   /// Shows a close button in the app bar when set.
   final VoidCallback? onBack;
 
+  /// Pathways the chatbot asks for. The screen fills in both fields from a
+  /// request, generates the route, and sets the request back to null.
+  final ValueNotifier<RouteRequest?>? routeRequests;
+
   const CampusMapScreen({
     super.key,
     required this.graph,
@@ -76,6 +81,7 @@ class CampusMapScreen extends StatefulWidget {
     this.loadUploadedPhoto,
     this.onRouteShown,
     this.onBack,
+    this.routeRequests,
   });
 
   @override
@@ -107,11 +113,66 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
             : a.floor.compareTo(b.floor),
       );
 
+  @override
+  void initState() {
+    super.initState();
+    widget.routeRequests?.addListener(_takeRouteRequest);
+    // A request made before this screen opened, e.g. from the full-page
+    // chat. After the first frame, once the map knows its size.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _takeRouteRequest();
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.routeRequests?.removeListener(_takeRouteRequest);
+    super.dispose();
+  }
+
+  /// Fills in the fields the chatbot asked for and, with a starting point,
+  /// generates the route right away.
+  void _takeRouteRequest() {
+    final requests = widget.routeRequests;
+    final request = requests?.value;
+    if (requests == null || request == null) return;
+    requests.value = null;
+
+    final to = widget.graph.byId(request.toId);
+    final fromId = request.fromId;
+    final from = fromId == null ? null : widget.graph.byId(fromId);
+    if (to == null || (fromId != null && from == null)) return;
+    for (final place in [?from, to]) {
+      final whyNot = _whyNot(place);
+      if (whyNot != null) {
+        _say(whyNot);
+        return;
+      }
+    }
+
+    setState(() {
+      _start = from;
+      _destination = to;
+      _routeIds = const [];
+      _showMissing = false;
+      _focusedFloor = (from ?? to).floor;
+    });
+    if (from != null) {
+      _generateRoute();
+    } else {
+      _map.centerOn(to.id, zoom: math.max(_map.zoom, _placeZoom));
+    }
+  }
+
   /// Stairs, an elevator or a door closed or reopened while a pathway is on
   /// show: works the pathway out again, so it never goes through one closed.
   @override
   void didUpdateWidget(CampusMapScreen old) {
     super.didUpdateWidget(old);
+    if (old.routeRequests != widget.routeRequests) {
+      old.routeRequests?.removeListener(_takeRouteRequest);
+      widget.routeRequests?.addListener(_takeRouteRequest);
+    }
     final from = _start;
     final to = _destination;
     if (widget.pathways == old.pathways ||

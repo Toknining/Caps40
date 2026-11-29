@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
@@ -92,6 +95,150 @@ class FloorPlan {
 
   /// Image pixel [p] on the shared plan.
   Offset place(Offset p) => offset + p * scale;
+}
+
+/// The walls drawn on one floor's plan image, read from its dark pixels, so
+/// the route line can check that a straight stretch stays off them.
+class FloorWalls {
+  final FloorPlan plan;
+  final int width;
+  final int height;
+
+  /// One byte per image pixel: 1 where a wall is drawn.
+  final Uint8List _wall;
+
+  FloorWalls._(this.plan, this.width, this.height, this._wall);
+
+  /// Builds the walls from RGBA pixels.
+  factory FloorWalls.fromRgba(
+    FloorPlan plan,
+    int width,
+    int height,
+    Uint8List rgba,
+  ) => FloorWalls._(plan, width, height, _wallsIn(rgba));
+
+  /// One byte per pixel of [rgba]: 1 for a solid, dark pixel. The grey of a
+  /// wall's shadow counts too; the pale fill of a room doesn't.
+  static Uint8List _wallsIn(Uint8List rgba) {
+    final wall = Uint8List(rgba.length ~/ 4);
+    for (var i = 0; i < wall.length; i++) {
+      final o = i * 4;
+      final r = rgba[o], g = rgba[o + 1], b = rgba[o + 2], a = rgba[o + 3];
+      if (a >= 128 && math.max(r, math.max(g, b)) < _darkest) wall[i] = 1;
+    }
+    return wall;
+  }
+
+  /// Brighter than this isn't a wall.
+  static const _darkest = 200;
+
+  static final _cache = <String, Future<FloorWalls?>>{};
+
+  /// The walls on [plan]'s image, read once per image. null when the image
+  /// can't be read, and then the route is drawn exactly as walked.
+  static Future<FloorWalls?> load(FloorPlan plan) {
+    final key = '${plan.asset}@${plan.scale},${plan.offset}';
+    return _cache[key] ??= () async {
+      try {
+        final data = await rootBundle.load(plan.asset);
+        final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+        final image = (await codec.getNextFrame()).image;
+        final rgba = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        final (width, height) = (image.width, image.height);
+        image.dispose();
+        if (rgba == null) return null;
+        // Millions of pixels: read them off the main thread so the map
+        // doesn't stutter while it opens.
+        final wall = await compute(_wallsIn, rgba.buffer.asUint8List());
+        return FloorWalls._(plan, width, height, wall);
+      } catch (_) {
+        return null;
+      }
+    }();
+  }
+
+  bool _isWall(double x, double y) {
+    final px = x.round(), py = y.round();
+    if (px < 0 || py < 0 || px >= width || py >= height) return false;
+    return _wall[py * width + px] == 1;
+  }
+
+  /// Whether the straight line from [a] to [b], points on the shared plan,
+  /// keeps [clearance] image pixels off every wall. The last few pixels at
+  /// each end aren't checked: a door sits in its wall.
+  bool clear(Offset a, Offset b, {double clearance = 6, double ends = 6}) {
+    // From the shared plan back to this image's pixels, scaled to the
+    // decoded image in case it was drawn at a different size.
+    final sx = width / plan.width, sy = height / plan.height;
+    Offset pixel(Offset p) {
+      final q = (p - plan.offset) / plan.scale;
+      return Offset(q.dx * sx, q.dy * sy);
+    }
+
+    final p = pixel(a), q = pixel(b);
+    final length = (q - p).distance;
+    if (length <= 2 * ends) return true;
+    final along = (q - p) / length;
+    final side = Offset(-along.dy, along.dx);
+    for (var t = ends; t <= length - ends; t += 1) {
+      final c = p + along * t;
+      for (var s = -clearance; s <= clearance; s += 1) {
+        final x = c + side * s;
+        if (_isWall(x.dx, x.dy)) return false;
+      }
+    }
+    return true;
+  }
+}
+
+/// The corners to draw for [walk], one stretch of a route on one floor.
+///
+/// Corridor points were placed by hand, so drawing the line through every one
+/// of them zigzags. This skips corridor points wherever a straight line can
+/// replace them: no skipped point is more than [drift] plan pixels off the
+/// line, and [clear] says the line doesn't touch a wall. Rooms, doors, stairs
+/// and both ends are always kept, and the route itself doesn't change.
+List<MapNode> tidyRoute(
+  List<MapNode> walk, {
+  required bool Function(MapNode a, MapNode b) clear,
+  double drift = 20,
+}) {
+  if (walk.length < 3) return walk;
+  final kept = [walk.first];
+  var i = 0;
+  while (i < walk.length - 1) {
+    var next = i + 1;
+    for (var j = walk.length - 1; j > i + 1; j--) {
+      if (_canSkip(walk, i, j, drift) && clear(walk[i], walk[j])) {
+        next = j;
+        break;
+      }
+    }
+    kept.add(walk[next]);
+    i = next;
+  }
+  return kept;
+}
+
+/// Whether the corridor points between [i] and [j] can all be left out.
+bool _canSkip(List<MapNode> walk, int i, int j, double drift) {
+  if (walk[j].floor != walk[i].floor) return false;
+  final a = Offset(walk[i].x, walk[i].y), b = Offset(walk[j].x, walk[j].y);
+  for (var k = i + 1; k < j; k++) {
+    final n = walk[k];
+    if (n.kind != 'hall' || n.floor != walk[i].floor) return false;
+    if (_offLine(Offset(n.x, n.y), a, b) > drift) return false;
+  }
+  return true;
+}
+
+/// How far [p] is from the segment [a]-[b].
+double _offLine(Offset p, Offset a, Offset b) {
+  final ab = b - a;
+  final len2 = ab.dx * ab.dx + ab.dy * ab.dy;
+  if (len2 == 0) return (p - a).distance;
+  final t = (((p - a).dx * ab.dx + (p - a).dy * ab.dy) / len2).clamp(0.0, 1.0);
+  return (p - (a + ab * t)).distance;
 }
 
 class CampusGraph {
@@ -427,10 +574,54 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
   double? _twistOffset;
   bool _multiTouch = false;
 
+  /// Each floor's walls, once its plan image has been read.
+  Map<int, FloorWalls> _walls = const {};
+
+  /// The route as drawn: [TiltedCampusMap.routeIds] with the corridor points
+  /// a straight line can skip left out.
+  List<String> _line = const [];
+
   @override
   void initState() {
     super.initState();
     widget.controller?._state = this;
+    _line = widget.routeIds;
+    _loadWalls();
+  }
+
+  Future<void> _loadWalls() async {
+    final plans = widget.plans;
+    final found = <int, FloorWalls>{};
+    for (final p in plans) {
+      final walls = await FloorWalls.load(p);
+      if (walls != null) found[p.floor] = walls;
+    }
+    if (!mounted || widget.plans != plans) return;
+    setState(() {
+      _walls = found;
+      _line = _tidy();
+    });
+  }
+
+  /// The drawn route: each same-floor stretch tidied on its own floor's walls.
+  List<String> _tidy() {
+    final byId = {for (final n in widget.graph.nodes) n.id: n};
+    final route = [
+      for (final id in widget.routeIds) ?byId[id],
+    ];
+    if (_walls.isEmpty || route.length < 3) return widget.routeIds;
+    bool clear(MapNode a, MapNode b) =>
+        _walls[a.floor]?.clear(Offset(a.x, a.y), Offset(b.x, b.y)) ?? false;
+    final line = <String>[];
+    var start = 0;
+    for (var i = 1; i <= route.length; i++) {
+      if (i < route.length && route[i].floor == route[start].floor) continue;
+      for (final n in tidyRoute(route.sublist(start, i), clear: clear)) {
+        line.add(n.id);
+      }
+      start = i;
+    }
+    return line;
   }
 
   @override
@@ -439,6 +630,15 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
     if (old.controller != widget.controller) {
       if (old.controller?._state == this) old.controller?._state = null;
       widget.controller?._state = this;
+    }
+    if (old.plans != widget.plans) {
+      _walls = const {};
+      _loadWalls();
+    }
+    if (old.routeIds != widget.routeIds ||
+        old.graph != widget.graph ||
+        old.plans != widget.plans) {
+      _line = _tidy();
     }
     if (old.plans != widget.plans ||
         old.graph != widget.graph ||
@@ -888,6 +1088,7 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
                     view: v,
                     zoom: v.zoom,
                     routeIds: widget.routeIds,
+                    lineIds: _line,
                     closedIds: widget.closedIds,
                     originId: widget.originId,
                     destinationId: widget.destinationId,
@@ -1000,6 +1201,10 @@ class _OverlayPainter extends CustomPainter {
   final Object view;
   final double zoom;
   final List<String> routeIds;
+
+  /// The corners the route's line is drawn through: [routeIds] with the
+  /// corridor points a straight, wall-free line can skip left out.
+  final List<String> lineIds;
   final Set<String> closedIds;
   final String? originId;
   final String? destinationId;
@@ -1017,6 +1222,7 @@ class _OverlayPainter extends CustomPainter {
     required this.view,
     required this.zoom,
     required this.routeIds,
+    required this.lineIds,
     this.closedIds = const {},
     this.originId,
     this.destinationId,
@@ -1047,9 +1253,10 @@ class _OverlayPainter extends CustomPainter {
 
     // route: every halo first, then the line, so joints stay clean
     final route = routeIds.map((id) => byId[id]).whereType<MapNode>().toList();
+    final line = lineIds.map((id) => byId[id]).whereType<MapNode>().toList();
     final legs = <(Offset, Offset, bool)>[];
-    for (var i = 0; i < route.length - 1; i++) {
-      final a = route[i], b = route[i + 1];
+    for (var i = 0; i < line.length - 1; i++) {
+      final a = line[i], b = line[i + 1];
       final hop = a.floor != b.floor;
       // On one floor, a stairs hop shows as a badge instead of a line.
       if (focusedFloor != null && (hop || a.floor != focusedFloor)) continue;
@@ -1059,12 +1266,12 @@ class _OverlayPainter extends CustomPainter {
     for (final (a, b, _) in legs) {
       canvas.drawLine(a, b, halo);
     }
-    final line = stroke(_routeBlue, 6);
+    final blue = stroke(_routeBlue, 6);
     for (final (a, b, floorChange) in legs) {
       if (floorChange) {
-        _dashed(canvas, a, b, line, 10, 7); // the stair or lift hop
+        _dashed(canvas, a, b, blue, 10, 7); // the stair or lift hop
       } else {
-        canvas.drawLine(a, b, line);
+        canvas.drawLine(a, b, blue);
       }
     }
 
@@ -1273,6 +1480,7 @@ class _OverlayPainter extends CustomPainter {
       old.view != view ||
       old.graph != graph ||
       old.routeIds != routeIds ||
+      old.lineIds != lineIds ||
       old.closedIds != closedIds ||
       old.originId != originId ||
       old.destinationId != destinationId ||

@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 
 import '../../app/routes.dart';
 import '../../services/askuc_assistant.dart';
+import '../../services/campus_places.dart';
+import '../../widgets/tilted_campus_map.dart' show floorName;
+import '../navigation/route_request.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key}) : onClose = null, onNavigate = null;
@@ -123,14 +126,74 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollToBottom();
 
     // --------------------------------------------------------------
+    // DESTINATION FLOW: the chatbot asked where the student is. A place
+    // in the reply is the starting point, and the route is generated.
+    // A new question instead goes on to a normal answer.
+    // --------------------------------------------------------------
+
+    final goingTo = _askingStartFor;
+    if (goingTo != null && !_isNewQuestion(message)) {
+      final from = (await CampusPlaces.instance).find(message);
+      if (!mounted) {
+        return;
+      }
+      if (from != null && from.linked) {
+        _routeFromChat(from, goingTo);
+      } else {
+        final choices = await _startChoices(goingTo);
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _isTyping = false;
+          _messages.add(
+            _ChatMessage(
+              text: switch (_askLanguage) {
+                'Cebuano' =>
+                  'Wala nako makit-an kana sa mapa. I-type ang duol nga '
+                      'room, opisina o gate, o pili sa ubos.',
+                'Tagalog' =>
+                  'Hindi ko iyan makita sa mapa. I-type ang malapit na '
+                      'room, opisina o gate, o pumili sa ibaba.',
+                _ =>
+                  "I couldn't find that place on the map. Type a room, "
+                      'office or gate near you, or pick one below.',
+              },
+              isUser: false,
+              time: _currentTime(),
+              choices: choices,
+            ),
+          );
+        });
+        _scrollToBottom();
+      }
+      return;
+    }
+    _askingStartFor = null;
+
+    // --------------------------------------------------------------
     // RESPONSE: Gemini first. If it can't be reached, the closest FAQ,
     // then the rule-based reply.
     // --------------------------------------------------------------
 
-    final answer =
-        await _assistant.reply(message) ??
-        await _findKnowledgeBaseAnswer(message) ??
-        _getDemoResponse(message);
+    final language = _recognizeLanguage(message);
+    final reply = await _assistant.reply(message);
+    final destination = await _destinationIn(message, reply?.place);
+    final answer = reply?.text ??
+        (destination != null
+            ? _whereIs(destination, language)
+            : await _findKnowledgeBaseAnswer(message) ??
+                  _getDemoResponse(message));
+    if (!mounted) {
+      return;
+    }
+
+    if (destination != null) {
+      _askLanguage = language; // the chips below speak it too
+    }
+    final choices = destination == null
+        ? const <_ChatChoice>[]
+        : await _startChoices(destination);
     if (!mounted) {
       return;
     }
@@ -143,15 +206,177 @@ class _ChatScreenState extends State<ChatScreen> {
           text: answer,
           isUser: false,
           time: _currentTime(),
-          recommendation: _recommendationForIntent(
-            _recognizeIntent(message),
-            _recognizeLanguage(message),
-          ),
+          // Asking where the student is replaces the Open Campus Map button.
+          recommendation: destination != null
+              ? null
+              : _recommendationForIntent(_recognizeIntent(message), language),
         ),
       );
+
+      if (destination != null) {
+        _askingStartFor = destination;
+        _askLanguage = language;
+        _messages.add(
+          _ChatMessage(
+            text: switch (language) {
+              'Cebuano' =>
+                'Asa ka karon? I-type ang duol nga room, opisina o gate, o '
+                    'pili sa ubos, ug himoon nako ang ruta paingon sa '
+                    '${destination.name}.',
+              'Tagalog' =>
+                'Nasaan ka ngayon? I-type ang malapit na room, opisina o '
+                    'gate, o pumili sa ibaba, at gagawin ko ang ruta papunta '
+                    'sa ${destination.name}.',
+              _ =>
+                "Where are you right now? Type a room, office or gate near "
+                    "you, or pick one below, and I'll generate the route to "
+                    '${destination.name}.',
+            },
+            isUser: false,
+            time: _currentTime(),
+            choices: choices,
+          ),
+        );
+      }
     });
 
     _scrollToBottom();
+  }
+
+  // ================================================================
+  // DESTINATION FLOW
+  // ================================================================
+
+  /// The place the chatbot asked "Where are you right now?" for; the
+  /// student's next reply is taken as their starting point.
+  CampusPlace? _askingStartFor;
+
+  /// The language the question was asked in, for the follow-ups.
+  String _askLanguage = 'English';
+
+  /// Words that ask where a place is or how to get there.
+  static final _directionWords = RegExp(
+    r"\b(where|where's|wheres|saan|nasaan|asa|asang|asaa|location|locate|"
+    r'find|directions?|route|papunta|pumunta|paingon|adto|pag-adto|'
+    r'how (do|can) i (get|go)|how to (get|go)|way to|get to|go to)\b',
+    caseSensitive: false,
+  );
+
+  /// While waiting for the starting point, a question ("where is the
+  /// cashier?") is a new question, not an answer.
+  bool _isNewQuestion(String message) =>
+      message.contains('?') || _directionWords.hasMatch(message);
+
+  /// The place [message] asks the way to: the one Gemini named, or, when
+  /// Gemini couldn't answer, a place named in a where-is question. Only a
+  /// place a walkway reaches can have a route.
+  Future<CampusPlace?> _destinationIn(String message, String? named) async {
+    final places = await CampusPlaces.instance;
+    final place = named != null
+        ? places.named(named)
+        : _directionWords.hasMatch(message)
+        ? places.find(message)
+        : null;
+    return place != null && place.linked ? place : null;
+  }
+
+  /// "Cashier is in Main Building, Floor 1.", for when Gemini can't answer.
+  String _whereIs(CampusPlace place, String language) {
+    final where = [
+      if (place.building.trim().isNotEmpty) place.building.trim(),
+      floorName(place.floor),
+    ].join(', ');
+    return switch (language) {
+      'Cebuano' => 'Ang ${place.name} anaa sa $where.',
+      'Tagalog' => 'Ang ${place.name} ay nasa $where.',
+      _ => '${place.name} is in $where.',
+    };
+  }
+
+  /// Starting points to tap: the gates students come in by, and choosing on
+  /// the map.
+  Future<List<_ChatChoice>> _startChoices(CampusPlace destination) async {
+    final places = await CampusPlaces.instance;
+    final gates = [
+      for (final name in ['GATE 2', 'GATE 3', 'GATE 4'])
+        if (places.named(name) case final gate?
+            when gate.linked && gate.id != destination.id)
+          gate,
+    ];
+    return [
+      for (final gate in gates)
+        _ChatChoice(label: gate.name, onTap: () => _sendQuickQuestion(gate.name)),
+      _ChatChoice(
+        label: switch (_askLanguage) {
+          'Cebuano' => 'Pili sa mapa',
+          'Tagalog' => 'Pumili sa mapa',
+          _ => 'Choose on the map',
+        },
+        icon: Icons.map_outlined,
+        onTap: () {
+          _askingStartFor = null;
+          _openRoute(RouteRequest(toId: destination.id));
+        },
+      ),
+    ];
+  }
+
+  /// Answers "Where are you right now?" with [from]: generates the route
+  /// to [to] and shows it on the map.
+  void _routeFromChat(CampusPlace from, CampusPlace to) {
+    final same = from.id == to.id;
+    final route = RouteRequest(fromId: from.id, toId: to.id);
+    setState(() {
+      _isTyping = false;
+      _askingStartFor = same ? to : null;
+      _messages.add(
+        _ChatMessage(
+          text: same
+              ? switch (_askLanguage) {
+                  'Cebuano' =>
+                    'Naa na ka sa ${to.name}. Asa ka karon kung lahi?',
+                  'Tagalog' =>
+                    'Nandiyan ka na sa ${to.name}. Saan ka ngayon kung iba?',
+                  _ =>
+                    "You're already at ${to.name}. Where are you, if "
+                        "somewhere else?",
+                }
+              : switch (_askLanguage) {
+                  'Cebuano' =>
+                    'Gihimo nako ang optimized connected pathway gikan sa '
+                        '${from.name} paingon sa ${to.name}.',
+                  'Tagalog' =>
+                    'Ginawa ko ang optimized connected pathway mula sa '
+                        '${from.name} papunta sa ${to.name}.',
+                  _ =>
+                    'Here is the optimized connected pathway from '
+                        '${from.name} to ${to.name}.',
+                },
+          isUser: false,
+          time: _currentTime(),
+          recommendation: same
+              ? null
+              : _ChatRecommendation(
+                  destination: ChatDestination.campusMap,
+                  label: switch (_askLanguage) {
+                    'Cebuano' => 'Tan-awa ang ruta',
+                    'Tagalog' => 'Tingnan ang ruta',
+                    _ => 'View route',
+                  },
+                  route: route,
+                ),
+        ),
+      );
+    });
+    _scrollToBottom();
+    if (!same) _openRoute(route);
+  }
+
+  /// Opens the map with [route] filled in; with a starting point, the map
+  /// generates the route straight away.
+  void _openRoute(RouteRequest route) {
+    routeRequests.value = route;
+    _openRecommendation(ChatDestination.campusMap);
   }
 
   Future<List<String>> _loadBlockedWords() async {
@@ -942,6 +1167,41 @@ class _ChatScreenState extends State<ChatScreen> {
                   _recommendationButton(message.recommendation!),
                 ],
 
+                if (message.choices.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final choice in message.choices)
+                        ActionChip(
+                          avatar: Icon(
+                            choice.icon,
+                            size: 16,
+                            color: const Color(0xFF0866E8),
+                          ),
+                          label: Text(choice.label),
+                          labelStyle: const TextStyle(
+                            color: Color(0xFF0866E8),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          backgroundColor: const Color(0xFFEAF3FC),
+                          side: const BorderSide(color: Color(0xFFD4E3F2)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          // Only the question still waiting takes an answer.
+                          onPressed:
+                              identical(message, _messages.last) && !_isTyping
+                              ? choice.onTap
+                              : null,
+                        ),
+                    ],
+                  ),
+                ],
+
                 const SizedBox(height: 5),
 
                 Padding(
@@ -970,7 +1230,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _recommendationButton(_ChatRecommendation recommendation) {
     return OutlinedButton(
-      onPressed: () => _openRecommendation(recommendation.destination),
+      onPressed: () => switch (recommendation.route) {
+        final route? => _openRoute(route),
+        null => _openRecommendation(recommendation.destination),
+      },
 
       style: OutlinedButton.styleFrom(
         backgroundColor: const Color(0xFFEAF3FC),
@@ -1315,11 +1578,29 @@ class _ChatMessage {
   // Shown as a button under an assistant reply.
   final _ChatRecommendation? recommendation;
 
+  // Answers to tap, shown as chips under an assistant reply.
+  final List<_ChatChoice> choices;
+
   _ChatMessage({
     required this.text,
     required this.isUser,
     required this.time,
     this.recommendation,
+    this.choices = const [],
+  });
+}
+
+/// A ready answer under a reply, e.g. "GATE 2" for "Where are you right
+/// now?".
+class _ChatChoice {
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _ChatChoice({
+    required this.label,
+    required this.onTap,
+    this.icon = Icons.place_outlined,
   });
 }
 
@@ -1334,7 +1615,14 @@ class _ChatRecommendation {
   final ChatDestination destination;
   final String label;
 
-  const _ChatRecommendation({required this.destination, required this.label});
+  /// The pathway to show again when the button opens the map.
+  final RouteRequest? route;
+
+  const _ChatRecommendation({
+    required this.destination,
+    required this.label,
+    this.route,
+  });
 
   IconData get icon => destination == ChatDestination.campusMap
       ? Icons.map_outlined

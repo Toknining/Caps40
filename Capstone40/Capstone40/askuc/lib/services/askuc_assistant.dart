@@ -33,10 +33,12 @@ class AskUCAssistant {
   String? _context;
   DateTime? _contextLoadedAt;
 
-  /// The answer to [question], or null when Gemini can't be reached (no
-  /// internet, AI Logic not enabled in the Firebase console, or the free
-  /// quota is used up), so the chat can fall back to its rule-based answers.
-  Future<String?> reply(String question) async {
+  /// The answer to [question], with [place] set to the campus place's exact
+  /// name when the student asked where a place is or how to get there.
+  /// Null when Gemini can't be reached (no internet, AI Logic not enabled in
+  /// the Firebase console, or the free quota is used up), so the chat can
+  /// fall back to its rule-based answers.
+  Future<({String text, String? place})?> reply(String question) async {
     try {
       final gemini = FirebaseAI.googleAI().generativeModel(
         model: model,
@@ -50,7 +52,13 @@ class AskUCAssistant {
       );
       final chat = gemini.startChat(history: _history.toList());
       final response = await chat.sendMessage(Content.text(question));
-      final answer = _plainText(response.text ?? '');
+      final raw = response.text ?? '';
+      final place = _placeTag
+          .firstMatch(raw)
+          ?.group(1)
+          ?.replaceAll(RegExp(r'[*_`]'), '')
+          .trim();
+      final answer = _plainText(raw.replaceAll(_placeTag, ''));
       if (answer.isEmpty) {
         return null;
       }
@@ -61,7 +69,10 @@ class AskUCAssistant {
       if (_history.length > _maxHistory) {
         _history.removeRange(0, _history.length - _maxHistory);
       }
-      return answer;
+      return (
+        text: answer,
+        place: place == null || place.isEmpty ? null : place,
+      );
     } catch (error) {
       debugPrint('AskUC AI unavailable: $error');
       return null;
@@ -84,7 +95,7 @@ You are AskUC Assistant, the campus helper inside the AskUC app for UC students.
 Rules:
 - Only answer questions about the university and campus life: locations, offices, facilities, announcements, school services and procedures. For anything else (homework, coding, general trivia), politely say in one sentence that you only help with campus questions.
 - Use only the AskUC information below. If the answer is not there, say you don't have that information yet and suggest asking the right office or checking Announcements. Never make up office hours, fees, phone numbers, names, dates or room locations.
-- For "where is" questions, give the building and floor from the campus places list, then tell the student to open the Map tab and pick it as the destination to see the route. Only places in that list are on the map.
+- For "where is" or "how do I get to" questions, give the building and floor from the campus places list in one or two sentences. Don't tell the student to open the map and don't ask where they are: the app asks that next and generates the route. Then add a last line exactly like "PLACE: <name>", with the place's exact name from the list. Only places in that list are on the map; if it isn't there, say so and leave out the PLACE line.
 - Reply in the language the student uses: English, Tagalog, or Cebuano (Bisaya). Mixed languages are fine.
 - Keep replies short for a phone screen: 1 to 4 sentences, or a short list using "•". Plain text only: no Markdown, asterisks or headings.
 
@@ -162,6 +173,13 @@ ${await _places}''';
     return '- ${node['name']}: ${node['building']}, floor ${node['floor']} '
         '(${node['kind']}$alsoCalled)';
   }
+
+  /// The `PLACE: <name>` line Gemini ends a where-is answer with.
+  static final _placeTag = RegExp(
+    r'^\W*PLACE\W*:\s*(.+?)\s*$',
+    multiLine: true,
+    caseSensitive: false,
+  );
 
   /// Chat bubbles show plain text, so drop any Markdown Gemini adds anyway.
   static String _plainText(String text) => text

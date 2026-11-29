@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:askuc/features/navigation/campus_map_screen.dart';
 import 'package:askuc/features/navigation/pathway_tree.dart';
 import 'package:askuc/features/navigation/place_info.dart';
+import 'package:askuc/features/navigation/route_request.dart';
 import 'package:askuc/widgets/tilted_campus_map.dart';
 
 void main() {
@@ -43,6 +44,7 @@ void main() {
     Set<String> closed = const {},
     Map<String, String> reasons = const {},
     Future<Uint8List?> Function(MapNode place)? loadUploadedPhoto,
+    ValueNotifier<RouteRequest?>? routeRequests,
   }) async {
     tester.view.physicalSize = const Size(393 * 2, 852 * 2);
     tester.view.devicePixelRatio = 2;
@@ -78,6 +80,7 @@ void main() {
           closureReasons: reasons,
           placeInfo: placeInfo,
           loadUploadedPhoto: loadUploadedPhoto,
+          routeRequests: routeRequests,
           onRouteShown: (from, to) => shown.add('${from.name} -> ${to.name}'),
         ),
       ),
@@ -146,6 +149,61 @@ void main() {
       map = tester.widget<TiltedCampusMap>(find.byType(TiltedCampusMap));
       expect(map.routeIds, isEmpty);
       expect(map.destinationId, named('CICS Computer lab 530').id);
+    });
+
+    testWidgets('the chatbot asking for a route generates it on the map', (
+      tester,
+    ) async {
+      final dean = named('CICS Dean Office');
+      final room = named('CICS Cisco Lab 544');
+      final requests = ValueNotifier<RouteRequest?>(null);
+      addTearDown(requests.dispose);
+      final shown = await pumpScreen(tester, routeRequests: requests);
+
+      requests.value = RouteRequest(fromId: dean.id, toId: room.id);
+      await tester.pumpAndSettle();
+
+      final map = mapIn(tester);
+      expect(map.routeIds, pathways.route(dean.id, room.id));
+      expect(map.originId, dean.id);
+      expect(map.destinationId, room.id);
+      expect(find.text('CICS Dean Office'), findsOneWidget); // the field
+      expect(shown, ['CICS Dean Office -> CICS Cisco Lab 544']);
+      expect(requests.value, isNull); // taken
+    });
+
+    testWidgets('a route asked for before the map opened is shown too', (
+      tester,
+    ) async {
+      final dean = named('CICS Dean Office');
+      final room = named('CICS Cisco Lab 544');
+      final requests = ValueNotifier<RouteRequest?>(
+        RouteRequest(fromId: dean.id, toId: room.id),
+      );
+      addTearDown(requests.dispose);
+      await pumpScreen(tester, routeRequests: requests);
+      await tester.pumpAndSettle();
+
+      expect(mapIn(tester).routeIds, pathways.route(dean.id, room.id));
+      expect(requests.value, isNull);
+    });
+
+    testWidgets('"Choose on the map" fills in only the destination', (
+      tester,
+    ) async {
+      final room = named('CICS Cisco Lab 544');
+      final requests = ValueNotifier<RouteRequest?>(null);
+      addTearDown(requests.dispose);
+      await pumpScreen(tester, routeRequests: requests);
+
+      requests.value = RouteRequest(toId: room.id);
+      await tester.pumpAndSettle();
+
+      final map = mapIn(tester);
+      expect(map.routeIds, isEmpty);
+      expect(map.originId, isNull);
+      expect(map.destinationId, room.id);
+      expect(find.text('Select starting point'), findsOneWidget);
     });
 
     testWidgets('Clear takes the pathway off and empties both fields', (
