@@ -342,10 +342,19 @@ export async function removeAdminStaffAccount(id) {
   await batch.commit();
 }
 
-export async function createAnnouncement({ title, message }) {
+// What an announcement is about; the mobile app shows each with its own icon
+// and colour and lets students filter by it.
+export const announcementTypes = [
+  { value: 'enrollment', label: 'Enrollment' },
+  { value: 'campus', label: 'Campus' },
+  { value: 'system', label: 'System' },
+];
+
+export async function createAnnouncement({ title, message, type }) {
   const announcementRef = await addDoc(collection(db, 'announcements'), {
     title: title.trim(),
     message: message.trim(),
+    type,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -353,12 +362,13 @@ export async function createAnnouncement({ title, message }) {
   return announcementRef.id;
 }
 
-export async function updateAnnouncement(id, { title, message }) {
+export async function updateAnnouncement(id, { title, message, type }) {
   const announcementRef = doc(db, 'announcements', id);
 
   await updateDoc(announcementRef, {
     title: title.trim(),
     message: message.trim(),
+    type,
     updatedAt: serverTimestamp(),
   });
 }

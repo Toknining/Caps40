@@ -16,6 +16,7 @@ typedef _SelectedAnnouncement = ({
   String title,
   String message,
   DateTime createdAt,
+  AnnouncementType type,
 });
 
 class MainScreen extends StatefulWidget {
@@ -206,6 +207,7 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
     String title,
     String message,
     DateTime createdAt,
+    AnnouncementType type,
   ) {
     setState(() {
       _selectedAnnouncement = (
@@ -213,6 +215,7 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
         title: title,
         message: message,
         createdAt: createdAt,
+        type: type,
       );
     });
   }
@@ -270,6 +273,7 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
                   title: announcement.title,
                   message: announcement.message,
                   createdAt: announcement.createdAt,
+                  type: announcement.type,
                   onExit: _closeAnnouncementDetail,
                 ),
               ),

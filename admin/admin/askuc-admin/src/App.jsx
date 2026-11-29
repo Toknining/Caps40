@@ -33,6 +33,7 @@ import {
   createAdminAccount,
   createAdminStaffAccount,
   createAnnouncement,
+  announcementTypes,
   createFaq,
   createStudentAccount,
   removeAdminStaffAccount,
@@ -2218,9 +2219,15 @@ function AdminStaffPage() {
 function AnnouncementsPage() {
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
+  const [type, setType] = useState('enrollment');
   const [editingId, setEditingId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [announcements, setAnnouncements] = useState([]);
+
+  // Announcements posted before there were types count as enrollment ones,
+  // as they do in the app.
+  const typeOf = (announcement) =>
+    announcementTypes.find((item) => item.value === announcement.type) ?? announcementTypes[0];
 
   useEffect(() => {
     const unsubscribe = subscribeToAnnouncements((items) => {
@@ -2243,6 +2250,7 @@ function AnnouncementsPage() {
   const resetForm = () => {
     setTitle('');
     setMessage('');
+    setType('enrollment');
     setEditingId(null);
   };
 
@@ -2258,10 +2266,10 @@ function AnnouncementsPage() {
       setLoading(true);
 
       if (editingId) {
-        await updateAnnouncement(editingId, { title, message });
+        await updateAnnouncement(editingId, { title, message, type });
         alert('Announcement updated successfully.');
       } else {
-        await createAnnouncement({ title, message });
+        await createAnnouncement({ title, message, type });
         alert('Announcement published successfully.');
       }
 
@@ -2277,6 +2285,7 @@ function AnnouncementsPage() {
   const startEdit = (announcement) => {
     setTitle(announcement.title || '');
     setMessage(announcement.message || '');
+    setType(typeOf(announcement).value);
     setEditingId(announcement.id);
   };
 
@@ -2327,6 +2336,17 @@ function AnnouncementsPage() {
             </div>
 
             <div className="form-group">
+              <label>Type</label>
+              <select value={type} onChange={(event) => setType(event.target.value)}>
+                {announcementTypes.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="form-group">
               <label>Message</label>
               <textarea
                 rows="6"
@@ -2371,6 +2391,9 @@ function AnnouncementsPage() {
                 <div className="announcement-item" key={announcement.id || index}>
                   <div className="announcement-badge">{index + 1}</div>
                   <div className="announcement-copy">
+                    <span className={`announcement-type ${typeOf(announcement).value}`}>
+                      {typeOf(announcement).label}
+                    </span>
                     <strong>{announcement.title}</strong>
                     <span>{announcement.message}</span>
                   </div>

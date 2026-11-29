@@ -1208,7 +1208,33 @@ input {
   line-height: 1.4;
 }
 
-.announcement-copy span {
+/* The announcement's type, coloured as the mobile app shows it. */
+.announcement-copy .announcement-type {
+  justify-self: start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-block;
+  -webkit-line-clamp: unset;
+}
+
+.announcement-type.enrollment {
+  background: #e8f3e9;
+  color: #2e7d32;
+}
+
+.announcement-type.campus {
+  background: #fcefe3;
+  color: #d9730d;
+}
+
+.announcement-type.system {
+  background: #eef0f2;
+  color: #5f6b73;
+}
+
+.announcement-copy span:not(.announcement-type) {
   color: #64748b;
   font-size: 11px;
   line-height: 1.5;

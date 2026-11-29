@@ -5,7 +5,69 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 typedef AnnouncementSelected =
-    void Function(String id, String title, String message, DateTime createdAt);
+    void Function(
+      String id,
+      String title,
+      String message,
+      DateTime createdAt,
+      AnnouncementType type,
+    );
+
+/// What an announcement is about. AskUC is for enrollment and getting around
+/// campus, so announcements are about one of those, or about the app itself.
+enum AnnouncementType {
+  enrollment('Enrollment', Icons.school_outlined, Color(0xFF2E7D32)),
+  campus('Campus', Icons.place_outlined, Color(0xFFD9730D)),
+  system('System', Icons.settings_outlined, Color(0xFF5F6B73));
+
+  const AnnouncementType(this.label, this.icon, this.color);
+
+  final String label;
+  final IconData icon;
+  final Color color;
+
+  /// The type saved as [value] in Firestore. Announcements posted before
+  /// there were types count as enrollment ones, the app's main subject.
+  static AnnouncementType from(Object? value) {
+    for (final type in values) {
+      if (type.name == value) return type;
+    }
+    return enrollment;
+  }
+}
+
+/// A small coloured tag naming an announcement's type.
+class AnnouncementTypeTag extends StatelessWidget {
+  const AnnouncementTypeTag(this.type, {super.key});
+
+  final AnnouncementType type;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: type.color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(type.icon, size: 11, color: type.color),
+          const SizedBox(width: 3),
+          Text(
+            type.label,
+            style: TextStyle(
+              color: type.color,
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class AnnouncementStore {
   static final ValueNotifier<Set<String>> readIdsNotifier =
@@ -175,6 +237,7 @@ class AnnouncementMapper {
     return {
       'title': (data['title'] ?? 'Announcement').toString(),
       'message': (data['message'] ?? '').toString(),
+      'type': AnnouncementType.from(data['type']),
       'createdAt': createdAt,
       'time': formatTime(createdAt),
       'unread': true,
@@ -204,6 +267,7 @@ class AnnouncementPreviewRow extends StatelessWidget {
     required this.title,
     required this.message,
     required this.time,
+    this.type,
     this.unread = false,
     this.onTap,
   });
@@ -211,6 +275,9 @@ class AnnouncementPreviewRow extends StatelessWidget {
   final String title;
   final String message;
   final String time;
+
+  /// Shown as a coloured icon before the title; none for placeholder rows.
+  final AnnouncementType? type;
   final bool unread;
   final VoidCallback? onTap;
 
@@ -224,57 +291,74 @@ class AnnouncementPreviewRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: const Color(0xFF202124),
-                        fontSize: 14,
-                        fontWeight: unread ? FontWeight.w500 : FontWeight.w400,
-                      ),
-                    ),
+              if (type case final type?) ...[
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: type.color.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  if (time.isNotEmpty) ...[
-                    const SizedBox(width: 12),
-                    Text(
-                      time,
-                      style: const TextStyle(
-                        color: Color(0xFF777777),
-                        fontSize: 10,
-                      ),
-                    ),
-                  ],
-                  if (unread) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF0866E8),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 5),
-              Text(
-                message,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Color(0xFF777777), fontSize: 12),
-              ),
+                  child: Icon(type.icon, size: 18, color: type.color),
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(child: _text()),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _text() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: const Color(0xFF202124),
+                  fontSize: 14,
+                  fontWeight: unread ? FontWeight.w500 : FontWeight.w400,
+                ),
+              ),
+            ),
+            if (time.isNotEmpty) ...[
+              const SizedBox(width: 12),
+              Text(
+                time,
+                style: const TextStyle(color: Color(0xFF777777), fontSize: 10),
+              ),
+            ],
+            if (unread) ...[
+              const SizedBox(width: 8),
+              Container(
+                width: 6,
+                height: 6,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF0866E8),
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 5),
+        Text(
+          message,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Color(0xFF777777), fontSize: 12),
+        ),
+      ],
     );
   }
 }
@@ -289,6 +373,9 @@ class AnnouncementsScreen extends StatefulWidget {
 }
 
 class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
+  /// The type the list is narrowed to; null shows every announcement.
+  AnnouncementType? _filter;
+
   Stream<QuerySnapshot<Map<String, dynamic>>> get _announcementsStream =>
       FirebaseFirestore.instance
           .collection('announcements')
@@ -369,6 +456,8 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              _filters(),
+              const SizedBox(height: 10),
               Expanded(
                 child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                   stream: _announcementsStream,
@@ -396,10 +485,16 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                     return ValueListenableBuilder<Set<String>>(
                       valueListenable: AnnouncementStore.readIdsNotifier,
                       builder: (context, readIds, _) {
-                        final notifications = _mapDocsToNotifications(
-                          docs,
-                          readIds,
-                        );
+                        final notifications = [
+                          for (final n in _mapDocsToNotifications(
+                            docs,
+                            readIds,
+                          ))
+                            if (_filter == null || n['type'] == _filter) n,
+                        ];
+                        if (notifications.isEmpty) {
+                          return _emptyAnnouncementsState();
+                        }
 
                         return ListView.separated(
                           padding: EdgeInsets.zero,
@@ -416,6 +511,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                               title: notification['title'],
                               message: notification['message'],
                               time: notification['time'],
+                              type: notification['type'],
                               unread: notification['unread'] ?? false,
                               onTap: () => AnnouncementDetailScreen.open(
                                 context,
@@ -423,6 +519,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                                 title: notification['title'],
                                 message: notification['message'],
                                 createdAt: notification['createdAt'],
+                                type: notification['type'],
                                 onSelected: widget.onAnnouncementSelected,
                               ),
                             );
@@ -436,6 +533,49 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// All, Enrollment, Campus, System: narrows the list to one type.
+  Widget _filters() {
+    Widget chip(String label, AnnouncementType? type) {
+      final selected = _filter == type;
+      final color = type?.color ?? const Color(0xFF0866E8);
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ChoiceChip(
+          label: Text(label),
+          avatar: type == null
+              ? null
+              : Icon(
+                  type.icon,
+                  size: 15,
+                  color: selected ? Colors.white : type.color,
+                ),
+          selected: selected,
+          showCheckmark: false,
+          onSelected: (_) => setState(() => _filter = type),
+          selectedColor: color,
+          backgroundColor: Colors.white,
+          side: BorderSide(color: selected ? color : const Color(0xFFE3EBF2)),
+          labelStyle: TextStyle(
+            color: selected ? Colors.white : const Color(0xFF20262D),
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+          visualDensity: VisualDensity.compact,
+        ),
+      );
+    }
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          chip('All', null),
+          for (final type in AnnouncementType.values) chip(type.label, type),
+        ],
       ),
     );
   }
@@ -467,9 +607,11 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
-              'No announcements yet',
-              style: TextStyle(
+            Text(
+              _filter == null
+                  ? 'No announcements yet'
+                  : 'No ${_filter!.label.toLowerCase()} announcements yet',
+              style: const TextStyle(
                 color: Color(0xFF20262D),
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
@@ -498,12 +640,14 @@ class AnnouncementDetailScreen extends StatelessWidget {
     required this.title,
     required this.message,
     required this.createdAt,
+    this.type = AnnouncementType.enrollment,
     this.onExit,
   });
 
   final String title;
   final String message;
   final DateTime createdAt;
+  final AnnouncementType type;
   final VoidCallback? onExit;
 
   // Opens the full announcement. Reading it only marks it as read; it stays
@@ -514,6 +658,7 @@ class AnnouncementDetailScreen extends StatelessWidget {
     required String title,
     required String message,
     required DateTime createdAt,
+    required AnnouncementType type,
     AnnouncementSelected? onSelected,
   }) {
     if (!AnnouncementStore.readIdsNotifier.value.contains(id)) {
@@ -525,7 +670,7 @@ class AnnouncementDetailScreen extends StatelessWidget {
     }
 
     if (onSelected != null) {
-      onSelected(id, title, message, createdAt);
+      onSelected(id, title, message, createdAt, type);
       return Future<void>.value();
     }
 
@@ -536,6 +681,7 @@ class AnnouncementDetailScreen extends StatelessWidget {
           title: title,
           message: message,
           createdAt: createdAt,
+          type: type,
         ),
       ),
     );
@@ -575,6 +721,8 @@ class AnnouncementDetailScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              AnnouncementTypeTag(type),
+              const SizedBox(height: 10),
               Text(
                 title,
                 style: const TextStyle(

@@ -541,11 +541,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final title = (data['title'] ?? 'Announcement').toString();
     final message = (data['message'] ?? '').toString();
+    final type = AnnouncementType.from(data['type']);
 
     return AnnouncementPreviewRow(
       title: title,
       message: message,
       time: AnnouncementMapper.formatTime(createdAt),
+      type: type,
       unread: !readIds.contains(item.id),
       onTap: () => AnnouncementDetailScreen.open(
         context,
@@ -553,6 +555,7 @@ class _HomeScreenState extends State<HomeScreen> {
         title: title,
         message: message,
         createdAt: createdAt,
+        type: type,
         onSelected: widget.onAnnouncementSelected,
       ),
     );

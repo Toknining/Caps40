@@ -66,5 +66,16 @@ void main() {
       expect(announcement['message'], 'Classes moved to Building B.');
       expect(announcement['time'], isA<String>());
     });
+
+    test('an announcement keeps its type; an old one counts as enrollment', () {
+      AnnouncementType typeOf(Object? saved) =>
+          AnnouncementMapper.fromMap({'type': saved})['type'];
+
+      expect(typeOf('enrollment'), AnnouncementType.enrollment);
+      expect(typeOf('campus'), AnnouncementType.campus);
+      expect(typeOf('system'), AnnouncementType.system);
+      expect(typeOf(null), AnnouncementType.enrollment);
+      expect(typeOf('something else'), AnnouncementType.enrollment);
+    });
   });
 }
