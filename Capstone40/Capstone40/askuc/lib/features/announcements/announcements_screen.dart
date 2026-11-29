@@ -105,10 +105,22 @@ class AnnouncementStore {
       return;
     }
 
-    await FirebaseFirestore.instance.collection('students').doc(user.uid).set({
-      'readAnnouncementIds': FieldValue.arrayUnion([id]),
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    _setReadIds(<String>{...readIdsNotifier.value, id});
+
+    try {
+      await FirebaseFirestore.instance.collection('students').doc(user.uid).set(
+        {
+          'readAnnouncementIds': FieldValue.arrayUnion([id]),
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    } catch (_) {
+      if (FirebaseAuth.instance.currentUser?.uid == user.uid) {
+        _setReadIds(readIdsNotifier.value.where((readId) => readId != id));
+      }
+      rethrow;
+    }
 
     _setReadIds(<String>{...readIdsNotifier.value, id});
   }
@@ -205,11 +217,13 @@ class AnnouncementPreviewRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.transparent,
+      color: unread ? const Color(0xFFF0F6FF) : Colors.transparent,
+      borderRadius: BorderRadius.circular(10),
       child: InkWell(
         onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -234,6 +248,17 @@ class AnnouncementPreviewRow extends StatelessWidget {
                       style: const TextStyle(
                         color: Color(0xFF777777),
                         fontSize: 10,
+                      ),
+                    ),
+                  ],
+                  if (unread) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF0866E8),
+                        shape: BoxShape.circle,
                       ),
                     ),
                   ],
@@ -524,9 +549,9 @@ class AnnouncementDetailScreen extends StatelessWidget {
         '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(createdAt))}';
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF8FAFC),
+        backgroundColor: Colors.white,
         elevation: 0,
         automaticallyImplyLeading: false,
         leading: IconButton(
@@ -546,81 +571,39 @@ class AnnouncementDetailScreen extends StatelessWidget {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: const Color(0xFFE3EBF2)),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF0F172A).withValues(alpha: 0.03),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  color: Color(0xFF20262D),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
                 ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEAF3FC),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(
-                        Icons.campaign,
-                        color: Color(0xFF0866E8),
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: const TextStyle(
-                              color: Color(0xFF20262D),
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            postedAt,
-                            style: const TextStyle(
-                              color: Color(0xFF94A3B8),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                postedAt,
+                style: const TextStyle(
+                  color: Color(0xFF94A3B8),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
                 ),
-                const SizedBox(height: 16),
-                const Divider(height: 1, color: Color(0xFFE3EBF2)),
-                const SizedBox(height: 16),
-                SelectableText(
-                  message.isEmpty ? 'No details were provided.' : message,
-                  style: const TextStyle(
-                    color: Color(0xFF334155),
-                    fontSize: 13,
-                    height: 1.6,
-                  ),
+              ),
+              const SizedBox(height: 20),
+              const Divider(height: 1, color: Color(0xFFE8ECEF)),
+              const SizedBox(height: 20),
+              SelectableText(
+                message.isEmpty ? 'No details were provided.' : message,
+                style: const TextStyle(
+                  color: Color(0xFF334155),
+                  fontSize: 13,
+                  height: 1.6,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
