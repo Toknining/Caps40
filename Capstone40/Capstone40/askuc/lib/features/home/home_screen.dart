@@ -65,7 +65,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 .orderBy('createdAt', descending: true)
                 .snapshots(),
             builder: (context, snapshot) {
-              final docs = snapshot.data?.docs ?? const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+              final docs =
+                  snapshot.data?.docs ??
+                  const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
 
               return ValueListenableBuilder<Set<String>>(
                 valueListenable: AnnouncementStore.readIdsNotifier,
@@ -93,14 +95,19 @@ class _HomeScreenState extends State<HomeScreen> {
                           top: 8,
                           child: Container(
                             padding: const EdgeInsets.all(4),
-                            constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                            constraints: const BoxConstraints(
+                              minWidth: 18,
+                              minHeight: 18,
+                            ),
                             decoration: const BoxDecoration(
                               color: Color(0xFFEF4444),
                               shape: BoxShape.circle,
                             ),
                             child: Center(
                               child: Text(
-                                unreadCount > 99 ? '99+' : unreadCount.toString(),
+                                unreadCount > 99
+                                    ? '99+'
+                                    : unreadCount.toString(),
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 9,
@@ -300,7 +307,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
 
-              const SizedBox(height: 10),
+              const SizedBox(height: 6),
 
               _latestAnnouncement(),
             ],
@@ -489,58 +496,44 @@ class _HomeScreenState extends State<HomeScreen> {
           .snapshots(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return Column(
-            children: [
-              _announcementCard(
-                'Loading latest update...',
-                'Checking the newest campus announcements.',
-                'Now',
-              ),
-            ],
+          return const AnnouncementPreviewRow(
+            title: 'Loading latest update...',
+            message: 'Checking the newest campus announcements.',
+            time: 'Now',
           );
         }
 
-        if (snapshot.hasError || !snapshot.hasData || snapshot.data!.docs.isEmpty) {
-          return _announcementCard(
-            'No announcements yet',
-            'New campus updates will appear here.',
-            'Today',
+        if (snapshot.hasError ||
+            !snapshot.hasData ||
+            snapshot.data!.docs.isEmpty) {
+          return const AnnouncementPreviewRow(
+            title: 'No announcements yet',
+            message: 'New campus updates will appear here.',
+            time: '',
           );
         }
 
         final items = snapshot.data!.docs;
 
-        return Column(
-          children: [
-            for (final item in items)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _announcementCardFromDoc(item),
-              ),
-          ],
+        return ValueListenableBuilder<Set<String>>(
+          valueListenable: AnnouncementStore.readIdsNotifier,
+          builder: (context, readIds, _) => Column(
+            children: [
+              for (var index = 0; index < items.length; index++) ...[
+                if (index > 0) const SizedBox(height: 6),
+                _announcementRowFromDoc(items[index], readIds),
+              ],
+            ],
+          ),
         );
       },
     );
   }
 
-  String _formatAnnouncementTime(DateTime dateTime) {
-    final now = DateTime.now();
-    final diff = now.difference(dateTime);
-
-    if (diff.inDays == 0) {
-      return 'Today';
-    }
-    if (diff.inDays == 1) {
-      return 'Yesterday';
-    }
-    if (diff.inDays < 7) {
-      return '${diff.inDays} days ago';
-    }
-
-    return '${dateTime.day}/${dateTime.month}/${dateTime.year}';
-  }
-
-  Widget _announcementCardFromDoc(QueryDocumentSnapshot<Map<String, dynamic>> item) {
+  Widget _announcementRowFromDoc(
+    QueryDocumentSnapshot<Map<String, dynamic>> item,
+    Set<String> readIds,
+  ) {
     final data = item.data();
     final createdAt = data['createdAt'] is Timestamp
         ? (data['createdAt'] as Timestamp).toDate()
@@ -548,12 +541,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final title = (data['title'] ?? 'Announcement').toString();
     final message = (data['message'] ?? '').toString();
-    final timeLabel = _formatAnnouncementTime(createdAt);
 
-    return _announcementCard(
-      title,
-      message,
-      timeLabel,
+    return AnnouncementPreviewRow(
+      title: title,
+      message: message,
+      time: AnnouncementMapper.formatTime(createdAt),
+      unread: !readIds.contains(item.id),
       onTap: () => AnnouncementDetailScreen.open(
         context,
         id: item.id,
@@ -561,95 +554,6 @@ class _HomeScreenState extends State<HomeScreen> {
         message: message,
         createdAt: createdAt,
         onSelected: widget.onAnnouncementSelected,
-      ),
-    );
-  }
-
-  Widget _announcementCard(
-    String title,
-    String message,
-    String timeLabel, {
-    VoidCallback? onTap,
-  }) {
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0xFFDDE7EC)),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(15),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(13),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEAF3FC),
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  child: const Icon(
-                    Icons.campaign,
-                    color: Color(0xFF0866E8),
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              title,
-                              style: const TextStyle(
-                                color: Color(0xFF20262D),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          if (onTap != null)
-                            const Icon(
-                              Icons.chevron_right_rounded,
-                              size: 16,
-                              color: Color(0xFF64748B),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        message,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xFF8A969E),
-                          fontSize: 9,
-                          height: 1.4,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        timeLabel,
-                        style: const TextStyle(color: Color(0xFF9AA5AC), fontSize: 8),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

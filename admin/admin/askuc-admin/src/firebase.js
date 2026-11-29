@@ -95,6 +95,23 @@ export async function getStudents() {
   }));
 }
 
+export function subscribeToAdminStaff(callback, onError) {
+  const usersRef = collection(db, 'students');
+  const q = query(usersRef, orderBy('createdAt', 'desc'));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      callback(
+        snapshot.docs
+          .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
+          .filter((user) => user.role === 'admin'),
+      );
+    },
+    onError,
+  );
+}
+
 export async function createStudentAccount({
   firstName,
   lastName,
@@ -236,6 +253,93 @@ export async function createAdminAccount({ firstName, lastName, email, password 
 
     throw new Error(message);
   }
+}
+
+export async function createAdminStaffAccount({ firstName, lastName, email }) {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !(await isAdminUser(currentUser.uid))) {
+    throw new Error('Only a signed-in admin can add admin staff.');
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const creatorApp = initializeApp(firebaseConfig, `admin-staff-creator-${Date.now()}`);
+  const creatorAuth = initializeAuth(creatorApp, { persistence: inMemoryPersistence });
+
+  try {
+    let userCredential;
+    try {
+      userCredential = await createUserWithEmailAndPassword(
+        creatorAuth,
+        normalizedEmail,
+        `${crypto.randomUUID()}Aa1!`,
+      );
+    } catch (error) {
+      if (error?.code === 'auth/email-already-in-use') {
+        throw new Error('An account already uses this email address.');
+      }
+      throw error;
+    }
+
+    const user = userCredential.user;
+    try {
+      await setDoc(doc(db, 'students', user.uid), {
+        email: normalizedEmail,
+        role: 'admin',
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        studentId: 'ADMIN',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      try {
+        await user.delete();
+      } catch (cleanupError) {
+        throw new Error(
+          `Could not save the admin profile (${error.message}). `
+            + `The temporary login could not be removed (${cleanupError.message}).`,
+        );
+      }
+      throw error;
+    }
+
+    try {
+      await sendPasswordResetEmail(auth, normalizedEmail);
+      return { user, invitationSent: true, invitationError: '' };
+    } catch (error) {
+      return {
+        user,
+        invitationSent: false,
+        invitationError: error?.message || 'Password setup email could not be sent.',
+      };
+    }
+  } finally {
+    await signOut(creatorAuth).catch(() => undefined);
+    await deleteApp(creatorApp);
+  }
+}
+
+export async function removeAdminStaffAccount(id) {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !(await isAdminUser(currentUser.uid))) {
+    throw new Error('Only a signed-in admin can remove admin staff.');
+  }
+  if (currentUser.uid === id) {
+    throw new Error('You cannot remove your own admin account.');
+  }
+
+  const admins = (await getStudents()).filter((user) => user.role === 'admin');
+  if (admins.length <= 1) {
+    throw new Error('At least one admin account must remain.');
+  }
+  if (!admins.some((admin) => admin.id === id)) {
+    throw new Error('The selected account is not an active admin.');
+  }
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'removedStudents', id), { removedAt: serverTimestamp() });
+  batch.delete(doc(db, 'students', id));
+  await batch.commit();
 }
 
 export async function createAnnouncement({ title, message }) {
@@ -676,7 +780,7 @@ function buildAdminProfile(data = {}, currentUser = null) {
     lastName: data.lastName || displayLastName.join(' ') || 'User',
     studentId: data.studentId || 'ADMIN',
     email: data.email || currentUser?.email || 'Not available',
-    role: data.role || 'admin',
+    role: data.role || (currentUser ? 'not-admin' : 'admin'),
     photoUrl: data.photoUrl || currentUser?.photoURL || '',
   };
 }

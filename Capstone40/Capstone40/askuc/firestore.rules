@@ -31,40 +31,19 @@ service cloud.firestore {
 
       // Self-registration from the mobile app, and "Add Student" in the admin
       // panel (which writes as the new student). A removed student's login
-      // cannot recreate its profile, and an admin profile can only be
-      // self-created before the first admin is set up.
-      // Admins may also add more admin profiles.
-      allow create: if (
-        isAdmin()
-        && request.resource.data.keys().hasOnly([
-          'email', 'role', 'firstName', 'lastName', 'studentId',
-          'createdAt', 'updatedAt'
-        ])
-        && request.resource.data.keys().hasAll([
-          'email', 'role', 'firstName', 'lastName', 'studentId',
-          'createdAt', 'updatedAt'
-        ])
-        && request.resource.data.role == 'admin'
-        && request.resource.data.studentId == 'ADMIN'
-        && request.resource.data.email is string
-        && request.resource.data.firstName is string
-        && request.resource.data.lastName is string
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time
-      ) || (
-        isOwner(userId)
+      // cannot recreate its profile, and admin setup closes after the first
+      // admin profile is created.
+      allow create: if isOwner(userId)
         && !exists(/databases/$(database)/documents/removedStudents/$(userId))
         && (request.resource.data.get('role', 'student') == 'student'
           || (request.resource.data.role == 'admin'
-            && !exists(/databases/$(database)/documents/config/adminSetup)))
-      );
+            && !exists(/databases/$(database)/documents/config/adminSetup)));
 
       // Students may only change their photo and which announcements they've read.
       allow update: if isAdmin()
         || (isOwner(userId)
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['photoUrl', 'readAnnouncementIds', 'updatedAt']));
-
       allow delete: if isAdmin();
     }
 
@@ -169,22 +148,6 @@ service cloud.firestore {
 
     // Students deleted in the admin panel. Their Firebase login still exists,
     // so this blocks it from recreating a profile.
-    // Pictures an admin uploaded for places on the map, as shrunken JPEG
-    // data URLs (no Cloud Storage on the free plan).
-    match /placeImages/{nodeId} {
-      allow read: if signedIn();
-      allow create, update: if isAdmin()
-        && request.resource.data.keys().hasOnly(['name', 'image', 'updatedAt'])
-        && request.resource.data.keys().hasAll(['name', 'image', 'updatedAt'])
-        && request.resource.data.name is string
-        && request.resource.data.name.size() > 0
-        && request.resource.data.name.size() <= 120
-        && request.resource.data.image is string
-        && request.resource.data.image.size() <= 700000
-        && request.resource.data.updatedAt == request.time;
-      allow delete: if isAdmin();
-    }
-
     match /removedStudents/{userId} {
       allow read, write: if isAdmin();
     }

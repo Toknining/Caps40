@@ -31,9 +31,11 @@ import {
   subscribeToPlaceInfo,
   createBlockedWord,
   createAdminAccount,
+  createAdminStaffAccount,
   createAnnouncement,
   createFaq,
   createStudentAccount,
+  removeAdminStaffAccount,
   deleteAnnouncement,
   deleteBlockedWord,
   deleteFaq,
@@ -46,6 +48,7 @@ import {
   reopenMapStops,
   resetStudentPassword,
   subscribeToAdminAuthState,
+  subscribeToAdminStaff,
   subscribeToCurrentAdminProfile,
   subscribeToBlockedWords,
   subscribeToAnnouncementCount,
@@ -144,7 +147,18 @@ function App() {
     }
 
     return subscribeToCurrentAdminProfile(
-      (profile) => setAdminProfile(profile),
+      (profile) => {
+        if (profile.role !== 'admin') {
+          setLoggedIn(false);
+          setAuthMode('login');
+          setActivePage('Dashboard');
+          adminSignOut(auth).catch((error) => {
+            console.error('Failed to sign out a removed admin:', error);
+          });
+          return;
+        }
+        setAdminProfile(profile);
+      },
       (error) => console.error('Failed to keep admin profile in sync:', error),
     );
   }, [loggedIn, adminUid]);
@@ -499,6 +513,8 @@ function AdminLayout({
 
           {activePage === 'Users' && <UsersPage />}
 
+          {activePage === 'Admin Staff' && <AdminStaffPage />}
+
           {activePage === 'Announcements' && (
             <AnnouncementsPage />
           )}
@@ -544,6 +560,10 @@ function Sidebar({
     {
       name: 'Users',
       icon: '♙',
+    },
+    {
+      name: 'Admin Staff',
+      icon: '♟',
     },
     {
       name: 'Announcements',
@@ -1943,6 +1963,250 @@ function UsersPage() {
         </div>
       </div>
 
+    </div>
+  );
+}
+
+/* ============================================================
+   ADMIN STAFF PAGE
+============================================================ */
+
+function AdminStaffPage() {
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [email, setEmail] = useState('');
+  const [admins, setAdmins] = useState([]);
+  const [loadingAdmins, setLoadingAdmins] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [resendingId, setResendingId] = useState(null);
+  const [removingId, setRemovingId] = useState(null);
+
+  useEffect(() => {
+    return subscribeToAdminStaff(
+      (users) => {
+        setAdmins(users);
+        setLoadError('');
+        setLoadingAdmins(false);
+      },
+      (error) => {
+        console.error('Failed to load admin staff:', error);
+        setLoadError(error.message || 'Failed to load admin staff.');
+        setLoadingAdmins(false);
+      },
+    );
+  }, []);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (!firstName.trim() || !lastName.trim() || !email.trim()) {
+      alert("Please fill in the staff member's name and email.");
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      const result = await createAdminStaffAccount({ firstName, lastName, email });
+      setFirstName('');
+      setLastName('');
+      setEmail('');
+
+      if (result.invitationSent) {
+        alert('Admin staff account created. A password setup email was sent.');
+      } else {
+        alert(
+          'Admin staff account was created, but the password setup email could not be sent. '
+            + `${result.invitationError} Use “Resend Setup Email” in the staff list to try again.`,
+        );
+      }
+    } catch (error) {
+      alert(error.message || 'Failed to add admin staff.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleResendSetupEmail(admin) {
+    if (!admin.email) {
+      alert('This admin account has no email address.');
+      return;
+    }
+
+    try {
+      setResendingId(admin.id);
+      await resetStudentPassword(admin.email);
+      alert(`A password setup email was sent to ${admin.email}.`);
+    } catch (error) {
+      alert(error.message || 'Failed to send the password setup email.');
+    } finally {
+      setResendingId(null);
+    }
+  }
+
+  async function handleRemoveAdmin(admin) {
+    if (admin.id === auth.currentUser?.uid) {
+      alert('You cannot remove your own admin account.');
+      return;
+    }
+
+    if (admins.length <= 1) {
+      alert('At least one admin account must remain.');
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Remove ${admin.firstName} ${admin.lastName} as admin? Their AskUC profile `
+        + 'will be deleted and they will lose app access. Their Firebase Authentication '
+        + 'login will remain; delete it separately in Firebase Console if you need '
+        + 'to reuse their email.',
+    );
+    if (!confirmed) return;
+
+    try {
+      setRemovingId(admin.id);
+      await removeAdminStaffAccount(admin.id);
+      alert(
+        'Admin access was removed. The Firebase Authentication login still exists; '
+          + 'remove it separately in Firebase Console if needed.',
+      );
+    } catch (error) {
+      alert(error.message || 'Failed to remove admin staff.');
+    } finally {
+      setRemovingId(null);
+    }
+  }
+
+  return (
+    <div className="module-page">
+      <div className="module-heading">
+        <div>
+          <h1>Admin Staff</h1>
+          <p>Add administrators who can manage the AskUC portal.</p>
+        </div>
+      </div>
+
+      <div className="announcement-layout">
+        <div className="announcement-form-card">
+          <div className="announcement-card-header">
+            <div className="announcement-icon">♟</div>
+            <div>
+              <h3>Add Admin Staff</h3>
+              <p>They’ll receive an email to set their own password.</p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSubmit} className="announcement-form">
+            <div className="form-group">
+              <label htmlFor="admin-staff-first-name">First Name</label>
+              <input
+                id="admin-staff-first-name"
+                type="text"
+                value={firstName}
+                onChange={(event) => setFirstName(event.target.value)}
+                autoComplete="given-name"
+                required
+              />
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="admin-staff-last-name">Last Name</label>
+              <input
+                id="admin-staff-last-name"
+                type="text"
+                value={lastName}
+                onChange={(event) => setLastName(event.target.value)}
+                autoComplete="family-name"
+                required
+              />
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="admin-staff-email">Email</label>
+              <input
+                id="admin-staff-email"
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                autoComplete="email"
+                required
+              />
+            </div>
+
+            <div className="announcement-action-row">
+              <button type="submit" className="login-button" disabled={submitting}>
+                {submitting ? 'Creating...' : 'Add Admin Staff'}
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div className="announcement-stream-card">
+          <div className="announcement-card-header compact">
+            <div>
+              <h3>Admin Accounts</h3>
+              <p>{admins.length} administrator{admins.length === 1 ? '' : 's'}</p>
+            </div>
+          </div>
+
+          <div className="announcement-list">
+            {loadingAdmins ? (
+              <div className="announcement-empty"><strong>Loading admin staff...</strong></div>
+            ) : loadError ? (
+              <div className="announcement-empty"><strong>{loadError}</strong></div>
+            ) : admins.length === 0 ? (
+              <div className="announcement-empty">
+                <div className="announcement-empty-icon">♟</div>
+                <strong>No admin accounts found</strong>
+                <span>New admin staff will appear here.</span>
+              </div>
+            ) : (
+              admins.map((admin) => (
+                <div className="announcement-item" key={admin.id}>
+                  <div className="announcement-badge">AD</div>
+                  <div className="announcement-copy">
+                    <strong>{admin.firstName} {admin.lastName}</strong>
+                    <span>{admin.email}</span>
+                  </div>
+                  <div
+                    className="announcement-action-row"
+                    style={{ marginLeft: 'auto', flexWrap: 'wrap', justifyContent: 'flex-end' }}
+                  >
+                    <button
+                      type="button"
+                      className="announcement-edit-button"
+                      disabled={resendingId === admin.id || removingId === admin.id}
+                      onClick={() => handleResendSetupEmail(admin)}
+                    >
+                      {resendingId === admin.id ? 'Sending...' : 'Resend Setup Email'}
+                    </button>
+                    <button
+                      type="button"
+                      className="announcement-edit-button"
+                      style={{ background: '#ffe8e8', color: '#dc2626' }}
+                      disabled={
+                        admins.length <= 1
+                        || admin.id === auth.currentUser?.uid
+                        || resendingId === admin.id
+                        || removingId === admin.id
+                      }
+                      title={
+                        admin.id === auth.currentUser?.uid
+                          ? 'You cannot remove your own account.'
+                          : admins.length <= 1
+                          ? 'At least one admin must remain.'
+                          : undefined
+                      }
+                      onClick={() => handleRemoveAdmin(admin)}
+                    >
+                      {removingId === admin.id ? 'Removing...' : 'Remove Admin'}
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

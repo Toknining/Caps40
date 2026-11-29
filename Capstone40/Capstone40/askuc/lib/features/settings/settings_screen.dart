@@ -229,7 +229,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const Text(
                 'Account',
                 style: TextStyle(
-                  color: Color(0xFF20262D),
+                  color: Color(0xFF8A969E),
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                 ),
@@ -240,37 +240,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
               // ====================================================
               // PROFILE
               // ====================================================
-              _settingsCard(
-                icon: Icons.person_outline,
-                title: 'Profile',
-                subtitle: 'View and update your profile',
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const ProfileScreen(),
-                    ),
-                  );
-                },
-              ),
-
-              const SizedBox(height: 10),
-
-              // ====================================================
-              // PASSWORD
-              // ====================================================
-              _settingsCard(
-                icon: Icons.lock_outline,
-                title: 'Password',
-                subtitle: 'Change your account password',
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const ChangePasswordScreen(),
-                    ),
-                  );
-                },
+              _settingsGroup(
+                children: [
+                  _settingsCard(
+                    icon: Icons.person_outline,
+                    title: 'Profile',
+                    subtitle: 'View and update your profile',
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const ProfileScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  _settingsCard(
+                    icon: Icons.lock_outline,
+                    title: 'Password',
+                    subtitle: 'Change your account password',
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const ChangePasswordScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                ],
               ),
 
               const SizedBox(height: 20),
@@ -281,7 +279,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const Text(
                 'Preferences',
                 style: TextStyle(
-                  color: Color(0xFF20262D),
+                  color: Color(0xFF8A969E),
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                 ),
@@ -292,48 +290,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
               // ====================================================
               // NOTIFICATIONS
               // ====================================================
-              _settingsCard(
-                icon: Icons.notifications_outlined,
-                title: 'Notifications and Sound',
-                subtitle: 'Announcement alerts, sound and vibration',
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const NotificationSoundScreen(),
-                    ),
-                  );
-                },
-              ),
-
-              const SizedBox(height: 10),
-
-              _settingsCard(
-                icon: Icons.rate_review_outlined,
-                title: 'Feedback & Rating',
-                subtitle: 'Rate AskUC and share your feedback anonymously',
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const FeedbackScreen(),
-                    ),
-                  );
-                },
-              ),
-
-              const SizedBox(height: 10),
-
-              // ====================================================
-              // ABOUT
-              // ====================================================
-              _settingsCard(
-                icon: Icons.info_outline,
-                title: 'About AskUC',
-                subtitle: 'Learn more about the application',
-                onTap: () {
-                  _showAboutDialog(context);
-                },
+              _settingsGroup(
+                children: [
+                  _settingsCard(
+                    icon: Icons.notifications_outlined,
+                    title: 'Notifications and Sound',
+                    subtitle: 'Announcement alerts, sound and vibration',
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const NotificationSoundScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  _settingsCard(
+                    icon: Icons.rate_review_outlined,
+                    title: 'Feedback & Rating',
+                    subtitle: 'Rate AskUC and share your feedback anonymously',
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const FeedbackScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  _settingsCard(
+                    icon: Icons.info_outline,
+                    title: 'About AskUC',
+                    subtitle: 'Learn more about the application',
+                    onTap: () {
+                      _showAboutDialog(context);
+                    },
+                  ),
+                ],
               ),
 
               const SizedBox(height: 24),
@@ -425,6 +418,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // SETTINGS CARD
   // ================================================================
 
+  Widget _settingsGroup({required List<Widget> children}) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: Column(mainAxisSize: MainAxisSize.min, children: children),
+    );
+  }
+
   Widget _settingsCard({
     required IconData icon,
     required String title,
@@ -433,28 +435,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(13),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFDDE7EC)),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: const Color(0xFFEAF3FC),
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: Icon(icon, color: const Color(0xFF0866E8), size: 20),
-            ),
-
-            const SizedBox(width: 12),
+            Icon(icon, color: const Color(0xFFA3A3A3), size: 20),
+            const SizedBox(width: 16),
 
             Expanded(
               child: Column(
@@ -482,7 +468,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
 
-            const Icon(Icons.chevron_right, color: Color(0xFF8A969E), size: 20),
+            const Icon(Icons.chevron_right, color: Color(0xFFA3A3A3), size: 20),
           ],
         ),
       ),

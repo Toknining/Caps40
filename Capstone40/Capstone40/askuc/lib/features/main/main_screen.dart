@@ -56,10 +56,7 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
         onAnnouncementsSelected: () => _changeTab(2),
       ),
       const MapScreen(),
-      AnnouncementsScreen(
-        onExit: () => _changeTab(0),
-        onAnnouncementSelected: _openAnnouncement,
-      ),
+      AnnouncementsScreen(onAnnouncementSelected: _openAnnouncement),
       const SettingsScreen(),
     ];
 

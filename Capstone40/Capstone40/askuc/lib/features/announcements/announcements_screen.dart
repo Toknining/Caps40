@@ -164,38 +164,99 @@ class AnnouncementMapper {
       'title': (data['title'] ?? 'Announcement').toString(),
       'message': (data['message'] ?? '').toString(),
       'createdAt': createdAt,
-      'time': _formatTime(createdAt),
-      'icon': Icons.campaign,
+      'time': formatTime(createdAt),
       'unread': true,
     };
   }
 
-  static String _formatTime(DateTime dateTime) {
+  static String formatTime(DateTime dateTime) {
     final now = DateTime.now();
-    final diff = now.difference(dateTime);
 
-    if (diff.inDays == 0) {
-      return 'Today';
-    }
-    if (diff.inDays == 1) {
-      return 'Yesterday';
-    }
-    if (diff.inDays < 7) {
-      return '${diff.inDays} days ago';
+    if (dateTime.year == now.year &&
+        dateTime.month == now.month &&
+        dateTime.day == now.day) {
+      final hour = dateTime.hour % 12 == 0 ? 12 : dateTime.hour % 12;
+      final minute = dateTime.minute.toString().padLeft(2, '0');
+      final period = dateTime.hour < 12 ? 'AM' : 'PM';
+      return '$hour:$minute $period';
     }
 
-    return '${dateTime.day}/${dateTime.month}/${dateTime.year}';
+    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return weekdays[dateTime.weekday - 1];
+  }
+}
+
+class AnnouncementPreviewRow extends StatelessWidget {
+  const AnnouncementPreviewRow({
+    super.key,
+    required this.title,
+    required this.message,
+    required this.time,
+    this.unread = false,
+    this.onTap,
+  });
+
+  final String title;
+  final String message;
+  final String time;
+  final bool unread;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: const Color(0xFF202124),
+                        fontSize: 14,
+                        fontWeight: unread ? FontWeight.w500 : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                  if (time.isNotEmpty) ...[
+                    const SizedBox(width: 12),
+                    Text(
+                      time,
+                      style: const TextStyle(
+                        color: Color(0xFF777777),
+                        fontSize: 10,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 5),
+              Text(
+                message,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Color(0xFF777777), fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
 class AnnouncementsScreen extends StatefulWidget {
-  const AnnouncementsScreen({
-    super.key,
-    this.onExit,
-    this.onAnnouncementSelected,
-  });
+  const AnnouncementsScreen({super.key, this.onAnnouncementSelected});
 
-  final VoidCallback? onExit;
   final AnnouncementSelected? onAnnouncementSelected;
 
   @override
@@ -244,16 +305,11 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF8FAFC),
+        backgroundColor: Colors.white,
         elevation: 0,
         automaticallyImplyLeading: false,
-        leading: IconButton(
-          onPressed: widget.onExit ?? () => Navigator.pop(context),
-          icon: const Icon(Icons.close_rounded, color: Color(0xFF20262D)),
-          tooltip: 'Back',
-        ),
         title: const Text(
           'Announcements',
           style: TextStyle(
@@ -324,19 +380,26 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
                           padding: EdgeInsets.zero,
                           itemCount: notifications.length,
                           separatorBuilder: (context, index) =>
-                              const SizedBox(height: 12),
+                              const SizedBox(height: 6),
                           itemBuilder: (context, index) {
                             final notification = notifications[index];
 
-                            return _notificationCard(
-                              context,
-                              id: notification['id']?.toString() ?? '$index',
+                            final id =
+                                notification['id']?.toString() ?? '$index';
+
+                            return AnnouncementPreviewRow(
                               title: notification['title'],
                               message: notification['message'],
-                              createdAt: notification['createdAt'],
                               time: notification['time'],
-                              icon: notification['icon'],
                               unread: notification['unread'] ?? false,
+                              onTap: () => AnnouncementDetailScreen.open(
+                                context,
+                                id: id,
+                                title: notification['title'],
+                                message: notification['message'],
+                                createdAt: notification['createdAt'],
+                                onSelected: widget.onAnnouncementSelected,
+                              ),
                             );
                           },
                         );
@@ -351,10 +414,6 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
       ),
     );
   }
-
-  // ================================================================
-  // NOTIFICATION CARD
-  // ================================================================
 
   Widget _emptyAnnouncementsState() {
     return Center(
@@ -398,131 +457,6 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
               style: TextStyle(color: Color(0xFF8A969E), fontSize: 11),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _notificationCard(
-    BuildContext context, {
-    required String id,
-    required String title,
-    required String message,
-    required DateTime createdAt,
-    required String time,
-    required IconData icon,
-    required bool unread,
-  }) {
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: unread ? const Color(0xFFDBEAFE) : const Color(0xFFE3EBF2),
-          width: unread ? 1.3 : 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(18),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => AnnouncementDetailScreen.open(
-            context,
-            id: id,
-            title: title,
-            message: message,
-            createdAt: createdAt,
-            onSelected: widget.onAnnouncementSelected,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEAF3FC),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(icon, color: const Color(0xFF0866E8), size: 20),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              title,
-                              style: const TextStyle(
-                                color: Color(0xFF20262D),
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          if (unread)
-                            Container(
-                              width: 8,
-                              height: 8,
-                              margin: const EdgeInsets.only(left: 8),
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF0866E8),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        message,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xFF64748B),
-                          fontSize: 11,
-                          height: 1.4,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              time,
-                              style: const TextStyle(
-                                color: Color(0xFF94A3B8),
-                                fontSize: 10,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                          const Icon(
-                            Icons.chevron_right_rounded,
-                            size: 18,
-                            color: Color(0xFF64748B),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
         ),
       ),
     );
