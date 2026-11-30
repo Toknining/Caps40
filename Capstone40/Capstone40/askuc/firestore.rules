@@ -167,6 +167,24 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // New names an admin gave places on the map (Place Information panel),
+    // keyed by the place's node id in campus_graph.json. The app and the
+    // chatbot show these instead of the bundled names; deleting the document
+    // goes back to the original name.
+    match /placeNames/{nodeId} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['name', 'original', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['name', 'original', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.original is string
+        && request.resource.data.original.size() <= 120
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
     // Students deleted in the admin panel. Their Firebase login still exists,
     // so this blocks it from recreating a profile.
     // Pictures an admin uploaded for places on the map, as shrunken JPEG

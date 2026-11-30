@@ -26,10 +26,13 @@ import {
   MAX_PLACE_PICTURES,
   removePlaceImage,
   resetPlaceInfo,
+  resetPlaceName,
   savePlaceImage,
   savePlaceInfo,
+  savePlaceName,
   subscribeToPlaceImages,
   subscribeToPlaceInfo,
+  subscribeToPlaceNames,
   createBlockedWord,
   createAdminAccount,
   createAdminStaffAccount,
@@ -2951,6 +2954,28 @@ function OfficeInfoPanel() {
   const [uploads, setUploads] = useState([]);
   // Which uploaded picture is shown large, by its slot.
   const [shownSlot, setShownSlot] = useState(null);
+  // New names admins gave places, by place id, and the name being typed.
+  const [names, setNames] = useState({});
+  const [namesError, setNamesError] = useState('');
+  const [nameDraft, setNameDraft] = useState('');
+
+  useEffect(() => {
+    const unsubscribe = subscribeToPlaceNames(
+      (items) => {
+        setNames(items);
+        setNamesError('');
+      },
+      (subscriptionError) => {
+        console.error('Failed to load place names:', subscriptionError);
+        setNamesError(
+          'Could not load place names. Deploy the Firestore rules in the '
+            + 'Database folder, then reload this page.',
+        );
+      },
+    );
+
+    return () => unsubscribe();
+  }, []);
 
   useEffect(() => {
     if (!placeId) {
@@ -2997,9 +3022,18 @@ function OfficeInfoPanel() {
     setForm(officeForm(edit || place));
   }, [placeId, edit, place]);
 
+  const newName = names[placeId];
+  useEffect(() => {
+    setNameDraft(newName || place?.name || '');
+  }, [placeId, newName, place]);
+
   if (!place) {
     return null;
   }
+
+  // The name students see in the app.
+  const shownName = (item) => names[item.id] || item.name;
+  const placeName = shownName(place);
 
   const pickable = kindFilter === 'all'
     ? officeDefaults
@@ -3105,6 +3139,23 @@ function OfficeInfoPanel() {
     run(() => resetPlaceInfo(place), "Back to the app's original details.");
   }
 
+  const nameLocked = saving || Boolean(namesError);
+
+  function onSaveName(event) {
+    event.preventDefault();
+    run(
+      () => savePlaceName(place, nameDraft),
+      'Name saved. Students see it the next time the map or chatbot loads it.',
+    );
+  }
+
+  function onResetName() {
+    if (!window.confirm(`Go back to the original name "${place.name}"?`)) {
+      return;
+    }
+    run(() => resetPlaceName(place), `Back to the original name, ${place.name}.`);
+  }
+
   return (
     <section className="map-preview office-info">
       <div className="map-preview-header">
@@ -3157,7 +3208,8 @@ function OfficeInfoPanel() {
                     .filter((item) => item.floor === floorName)
                     .map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.name}
+                        {shownName(item)}
+                        {names[item.id] ? ` (was ${item.name})` : ''}
                         {edits[item.id] ? ' (edited)' : ''}
                       </option>
                     ))}
@@ -3166,8 +3218,47 @@ function OfficeInfoPanel() {
             </select>
           </div>
 
+          <form className="form-group office-info-name" onSubmit={onSaveName}>
+            <label htmlFor="place-name">Name shown in the app</label>
+            <input
+              id="place-name"
+              value={nameDraft}
+              maxLength={120}
+              disabled={nameLocked}
+              onChange={(event) => {
+                setNameDraft(event.target.value);
+                setMessage('');
+              }}
+            />
+            <div className="office-info-photo-actions">
+              <button
+                type="submit"
+                className="small-button"
+                disabled={nameLocked || nameDraft.trim() === placeName}
+              >
+                Save name
+              </button>
+              {newName && (
+                <button
+                  type="button"
+                  className="small-button"
+                  disabled={nameLocked}
+                  onClick={onResetName}
+                >
+                  Use original name
+                </button>
+              )}
+            </div>
+            <p className="map-panel-note">
+              {namesError
+                || (newName
+                  ? `Original name: ${place.name}. The chatbot still finds it by that name.`
+                  : 'Renames this place on the map, in the place lists and in the chatbot.')}
+            </p>
+          </form>
+
           {image ? (
-            <img className="office-info-photo" src={image} alt={place.name} />
+            <img className="office-info-photo" src={image} alt={placeName} />
           ) : (
             <div className="office-info-photo empty">
               No picture yet. Upload one below.

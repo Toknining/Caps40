@@ -59,6 +59,17 @@ class MapNode {
 
   bool get isTransit =>
       kind == 'hall' || kind == 'stairs' || kind == 'elevator';
+
+  /// This place under another [name]; everything else stays.
+  MapNode renamed(String name) => MapNode(
+    id: id,
+    name: name,
+    building: building,
+    floor: floor,
+    x: x,
+    y: y,
+    kind: kind,
+  );
 }
 
 class MapEdge {
@@ -264,6 +275,23 @@ class CampusGraph {
       if (n.id == id) return n;
     }
     return null;
+  }
+
+  /// This graph with the places in [names] (id → new name) renamed, as an
+  /// admin did on the Place Information panel. The same graph when nothing
+  /// changes.
+  CampusGraph withNames(Map<String, String> names) {
+    if (!nodes.any((n) => (names[n.id] ?? n.name) != n.name)) return this;
+    return CampusGraph(
+      nodes: [
+        for (final n in nodes)
+          if (names[n.id] case final name? when name != n.name)
+            n.renamed(name)
+          else
+            n,
+      ],
+      edges: edges,
+    );
   }
 
   /// Lines every floor up with the others, so stacked floors match,

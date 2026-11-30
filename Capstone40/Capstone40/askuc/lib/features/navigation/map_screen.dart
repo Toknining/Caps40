@@ -2,9 +2,10 @@ import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show Uint8List, setEquals;
+import 'package:flutter/foundation.dart' show Uint8List, mapEquals, setEquals;
 import 'package:flutter/material.dart';
 
+import '../../services/place_names.dart';
 import '../../widgets/tilted_campus_map.dart';
 import 'campus_map_screen.dart';
 import 'pathway_tree.dart';
@@ -146,6 +147,19 @@ class MapScreen extends StatefulWidget {
 class _MapScreenState extends State<MapScreen> {
   final _closureUpdates = _closures();
   final _placeInfoUpdates = _placeInfoEdits();
+  final _nameUpdates = PlaceNames.watch();
+
+  /// The graph under the names admins gave places, made again only when the
+  /// names change, so the map keeps the same graph between rebuilds.
+  CampusGraph? _named;
+  Map<String, String> _namesUsed = const {};
+
+  CampusGraph _namedGraph(CampusGraph graph, Map<String, String> names) {
+    final named = _named;
+    if (named != null && mapEquals(names, _namesUsed)) return named;
+    _namesUsed = names;
+    return _named = graph.withNames(names);
+  }
 
   /// The pathways (Prim's Algorithm, one tree per floor) and the closed
   /// stops and doors they route around. Rebuilt only when those change.
@@ -199,17 +213,20 @@ class _MapScreenState extends State<MapScreen> {
 
             return StreamBuilder<Map<String, PlaceInfo>>(
               stream: _placeInfoUpdates,
-              builder: (context, edits) => CampusMapScreen(
-                graph: graph,
-                plans: campus.plans,
-                pathways: _pathwaysFor(graph, closed),
-                closedIds: closed,
-                closureReasons: reasons,
-                placeInfo: placeInfo.withEdits(edits.data ?? const {}),
-                loadUploadedPhotos: _uploadedPhotos,
-                onRouteShown: _recordNavigationSearch,
-                onBack: canGoBack ? () => Navigator.pop(context) : null,
-                routeRequests: routeRequests,
+              builder: (context, edits) => StreamBuilder<Map<String, String>>(
+                stream: _nameUpdates,
+                builder: (context, names) => CampusMapScreen(
+                  graph: _namedGraph(graph, names.data ?? const {}),
+                  plans: campus.plans,
+                  pathways: _pathwaysFor(graph, closed),
+                  closedIds: closed,
+                  closureReasons: reasons,
+                  placeInfo: placeInfo.withEdits(edits.data ?? const {}),
+                  loadUploadedPhotos: _uploadedPhotos,
+                  onRouteShown: _recordNavigationSearch,
+                  onBack: canGoBack ? () => Navigator.pop(context) : null,
+                  routeRequests: routeRequests,
+                ),
               ),
             );
           },

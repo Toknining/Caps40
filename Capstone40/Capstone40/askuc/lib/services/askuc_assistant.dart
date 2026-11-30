@@ -1,9 +1,8 @@
-import 'dart:convert';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_ai/firebase_ai.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show rootBundle;
+
+import 'campus_places.dart';
 
 /// AI Response Generation for the AskUC chatbot.
 ///
@@ -26,8 +25,6 @@ class AskUCAssistant {
   /// count as two).
   static const _maxHistory = 12;
 
-  /// The places don't change while the app runs, so they load once.
-  static final Future<String> _places = _loadPlaces();
 
   final _history = <Content>[];
   String? _context;
@@ -101,7 +98,7 @@ Rules:
 
 $_context
 
-${await _places}''';
+${await _loadPlaces()}''';
   }
 
   static Future<String> _loadFaqs() async {
@@ -141,21 +138,17 @@ ${await _places}''';
     }
   }
 
+  /// The map's places, under the names admins gave them (the old name
+  /// listed as another name), so Gemini's PLACE line matches the map.
   static Future<String> _loadPlaces() async {
-    try {
-      final graph =
-          jsonDecode(await rootBundle.loadString('assets/campus_graph.json'))
-              as Map<String, dynamic>;
-      final places = [
-        // Corridor points aren't places a student would ask about.
-        for (final node in (graph['nodes'] as List).cast<Map<String, dynamic>>())
-          if (node['kind'] != 'hall') _describePlace(node),
-      ];
-      return 'CAMPUS PLACES ON THE MAP:\n${places.join('\n')}';
-    } catch (error) {
-      debugPrint('AskUC AI could not load campus places: $error');
+    // Corridor points aren't places a student would ask about, and
+    // CampusPlaces leaves them out.
+    final places = (await CampusPlaces.current()).places;
+    if (places.isEmpty) {
       return 'CAMPUS PLACES ON THE MAP: unavailable right now.';
     }
+    return 'CAMPUS PLACES ON THE MAP:\n'
+        '${places.map(_describePlace).join('\n')}';
   }
 
   static String _describeAnnouncement(Map<String, dynamic> data) {
@@ -167,12 +160,13 @@ ${await _places}''';
         '${data['message'] ?? ''}';
   }
 
-  static String _describePlace(Map<String, dynamic> node) {
-    final aliases = (node['aliases'] as List?)?.join(', ') ?? '';
+  static String _describePlace(CampusPlace place) {
+    final aliases = place.aliases.join(', ');
     final alsoCalled = aliases.isEmpty ? '' : '; also called $aliases';
-    return '- ${node['name']}: ${node['building']}, floor ${node['floor']} '
-        '(${node['kind']}$alsoCalled)';
+    return '- ${place.name}: ${place.building}, floor ${place.floor} '
+        '(${place.kind}$alsoCalled)';
   }
+
 
   /// The `PLACE: <name>` line Gemini ends a where-is answer with.
   static final _placeTag = RegExp(

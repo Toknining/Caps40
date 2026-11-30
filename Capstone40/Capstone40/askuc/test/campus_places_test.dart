@@ -43,4 +43,18 @@ void main() {
     expect(parking.linked, isFalse);
     expect(places.named('GATE 2')!.linked, isTrue);
   });
+
+  test('a place an admin renamed is found by its new and its old name', () {
+    final dean = places.named('CICS Dean Office')!;
+    final renamed = places.withNames({dean.id: 'CCS Dean Office'});
+
+    expect(renamed.byId(dean.id)!.name, 'CCS Dean Office');
+    expect(renamed.byId(dean.id)!.aliases, contains('CICS Dean Office'));
+    expect(renamed.find('Where is the CCS Dean Office?')!.id, dean.id);
+    expect(renamed.find('Where is the CICS Dean Office?')!.id, dean.id);
+    expect(renamed.named('CCS Dean Office')!.id, dean.id);
+    // The other places keep their names.
+    expect(renamed.named('Cashier')!.name, 'Cashier');
+    expect(places.withNames(const {}), same(places));
+  });
 }

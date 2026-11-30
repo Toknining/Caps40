@@ -134,7 +134,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     final goingTo = _askingStartFor;
     if (goingTo != null && !_isNewQuestion(message)) {
-      final from = (await CampusPlaces.instance).find(message);
+      final from = (await CampusPlaces.current()).find(message);
       if (!mounted) {
         return;
       }
@@ -273,7 +273,7 @@ class _ChatScreenState extends State<ChatScreen> {
   /// Gemini couldn't answer, a place named in a where-is question. Only a
   /// place a walkway reaches can have a route.
   Future<CampusPlace?> _destinationIn(String message, String? named) async {
-    final places = await CampusPlaces.instance;
+    final places = await CampusPlaces.current();
     final place = named != null
         ? places.named(named)
         : _directionWords.hasMatch(message)
@@ -298,7 +298,7 @@ class _ChatScreenState extends State<ChatScreen> {
   /// Starting points to tap: the gates students come in by, and choosing on
   /// the map.
   Future<List<_ChatChoice>> _startChoices(CampusPlace destination) async {
-    final places = await CampusPlaces.instance;
+    final places = await CampusPlaces.current();
     final gates = [
       for (final name in ['GATE 2', 'GATE 3', 'GATE 4'])
         if (places.named(name) case final gate?

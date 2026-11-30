@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
+import 'place_names.dart';
+
 /// A place on the campus map the chatbot can name: what campus_graph.json
 /// says about it, including the other names students use for it.
 @immutable
@@ -27,6 +29,18 @@ class CampusPlace {
     this.aliases = const [],
     this.linked = true,
   });
+
+  /// This place under a new [name]; the old one becomes another name for
+  /// it, so students who still say it find the place.
+  CampusPlace renamed(String name) => CampusPlace(
+    id: id,
+    name: name,
+    building: building,
+    floor: floor,
+    kind: kind,
+    aliases: [this.name, ...aliases.where((a) => a != name)],
+    linked: linked,
+  );
 
   factory CampusPlace.fromJson(
     Map<String, dynamic> j, {
@@ -54,6 +68,22 @@ class CampusPlaces {
   /// The places students can start from or go to; corridor points are left
   /// out. Loads once and is shared.
   static final Future<CampusPlaces> instance = _load();
+
+  /// [instance] with the names admins gave places (see [PlaceNames]).
+  static Future<CampusPlaces> current() async =>
+      (await instance).withNames(await PlaceNames.load());
+
+  /// These places with the ones in [names] (id → new name) renamed.
+  CampusPlaces withNames(Map<String, String> names) {
+    if (names.isEmpty) return this;
+    return CampusPlaces([
+      for (final place in places)
+        if (names[place.id] case final name? when name != place.name)
+          place.renamed(name)
+        else
+          place,
+    ]);
+  }
 
   static Future<CampusPlaces> _load() async {
     try {

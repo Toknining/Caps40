@@ -106,8 +106,10 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
 
   /// Every place a student can start from or go to. Corridor points are left
   /// out; stairs and elevators stay, since students often stand at them.
-  late final List<MapNode> _places =
-      widget.graph.nodes.where((n) => n.kind != 'hall').toList()..sort(
+  late List<MapNode> _places = _placesOf(widget.graph);
+
+  static List<MapNode> _placesOf(CampusGraph graph) =>
+      graph.nodes.where((n) => n.kind != 'hall').toList()..sort(
         (a, b) => a.floor == b.floor
             ? a.name.compareTo(b.name)
             : a.floor.compareTo(b.floor),
@@ -172,6 +174,15 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     if (old.routeRequests != widget.routeRequests) {
       old.routeRequests?.removeListener(_takeRouteRequest);
       widget.routeRequests?.addListener(_takeRouteRequest);
+    }
+    // An admin renamed a place: the lists and the chosen places take the
+    // new names (build() runs right after this).
+    if (old.graph != widget.graph) {
+      _places = _placesOf(widget.graph);
+      _start = _start == null ? null : widget.graph.byId(_start!.id);
+      _destination = _destination == null
+          ? null
+          : widget.graph.byId(_destination!.id);
     }
     final from = _start;
     final to = _destination;

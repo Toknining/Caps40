@@ -45,6 +45,7 @@ void main() {
     Map<String, String> reasons = const {},
     Future<List<Uint8List>> Function(MapNode place)? loadUploadedPhotos,
     ValueNotifier<RouteRequest?>? routeRequests,
+    CampusGraph? shownGraph,
   }) async {
     tester.view.physicalSize = const Size(393 * 2, 852 * 2);
     tester.view.devicePixelRatio = 2;
@@ -54,7 +55,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: CampusMapScreen(
-          graph: graph,
+          graph: shownGraph ?? graph,
           plans: const [
             FloorPlan(
               floor: 5,
@@ -106,6 +107,56 @@ void main() {
   }
 
   group('CampusMapScreen', () {
+    test('renaming places only changes their names', () {
+      final dean = named('CICS Dean Office');
+      final renamed = graph.withNames({dean.id: 'CCS Dean Office'});
+
+      expect(renamed.byId(dean.id)!.name, 'CCS Dean Office');
+      expect(renamed.byId(dean.id)!.x, dean.x);
+      expect(renamed.edges, same(graph.edges));
+      expect(renamed.nodes.length, graph.nodes.length);
+      expect(graph.withNames(const {}), same(graph));
+      expect(graph.withNames({dean.id: 'CICS Dean Office'}), same(graph));
+    });
+
+    testWidgets('a place an admin renames takes its new name on the open map', (
+      tester,
+    ) async {
+      final dean = named('CICS Dean Office');
+      final room = named('CICS Cisco Lab 544');
+      final requests = ValueNotifier<RouteRequest?>(null);
+      addTearDown(requests.dispose);
+      await pumpScreen(tester, routeRequests: requests);
+      requests.value = RouteRequest(fromId: dean.id, toId: room.id);
+      await tester.pumpAndSettle();
+      final route = mapIn(tester).routeIds;
+      expect(find.text('CICS Dean Office'), findsOneWidget);
+
+      await pumpScreen(
+        tester,
+        routeRequests: requests,
+        shownGraph: graph.withNames({dean.id: 'CCS Dean Office'}),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('CCS Dean Office'), findsOneWidget); // the field
+      expect(find.text('CICS Dean Office'), findsNothing);
+      expect(mapIn(tester).routeIds, route); // same pathway
+
+      // The place lists find it by the new name too.
+      await tester.tap(find.text('CCS Dean Office'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'CCS Dean');
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('CCS Dean Office'),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('Generate route shows the pathway and glides to the start', (
       tester,
     ) async {

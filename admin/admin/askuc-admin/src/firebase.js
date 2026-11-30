@@ -650,6 +650,50 @@ export async function resetPlaceInfo(place) {
   await deleteDoc(doc(db, 'placeInfo', place.id));
 }
 
+// New names admins gave places, e.g. "CICS Dean Office" → "CCS Dean Office",
+// as { placeId: name }. The app's map, place lists and chatbot show these
+// instead of the names in campus_graph.json.
+export function subscribeToPlaceNames(callback, onError) {
+  return onSnapshot(
+    collection(db, 'placeNames'),
+    (snapshot) => {
+      callback(
+        Object.fromEntries(
+          snapshot.docs
+            .filter((docSnap) => typeof docSnap.data().name === 'string')
+            .map((docSnap) => [docSnap.id, docSnap.data().name]),
+        ),
+      );
+    },
+    onError,
+  );
+}
+
+export async function savePlaceName(place, name) {
+  const cleanName = (name || '').trim().replace(/\s+/g, ' ');
+  if (!cleanName) {
+    throw new Error('Write a name, or use "Use original name" instead.');
+  }
+  if (cleanName.length > 120) {
+    throw new Error('Keep the name under 120 characters.');
+  }
+  // Giving a place its original name back is the same as resetting it.
+  if (cleanName === place.name) {
+    await deleteDoc(doc(db, 'placeNames', place.id));
+    return;
+  }
+  await setDoc(doc(db, 'placeNames', place.id), {
+    name: cleanName,
+    original: place.name,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+// Back to the name in the app's campus_graph.json.
+export async function resetPlaceName(place) {
+  await deleteDoc(doc(db, 'placeNames', place.id));
+}
+
 // How many pictures one place can have.
 export const MAX_PLACE_PICTURES = 5;
 
