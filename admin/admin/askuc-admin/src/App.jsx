@@ -2890,12 +2890,11 @@ const bundledPlaceImages = Object.fromEntries(
     }),
   ).map(([path, url]) => [path.split('/').pop(), url]),
 );
-const officeDefaults = placeInfoDefaults.places || [];
-
 // Place types an admin can add information and a picture to, keyed by the
 // map node's kind in campus_graph.json.
 const placeKindLabels = {
   office: 'Offices',
+  classroom: 'Classrooms',
   lab: 'Labs',
   facility: 'Facilities',
   entrance: 'Entrances',
@@ -2903,6 +2902,28 @@ const placeKindLabels = {
 const placeKindById = Object.fromEntries(
   campusGraph.nodes.map((node) => [node.id, node.kind]),
 );
+
+// place_info.json has the offices, labs, facilities and entrances. Every other
+// place of a kind above (the classrooms) starts with empty details; the app
+// shows whatever an admin saves for it, found by the place's id.
+const bundledPlaceIds = new Set((placeInfoDefaults.places || []).map((place) => place.id));
+const floorOrder = ['1F', 'MZ', '2F', '3F', '4F', '5F', '6F', '7F'];
+const officeDefaults = [
+  ...(placeInfoDefaults.places || []),
+  ...campusGraph.nodes
+    .filter((node) => placeKindLabels[node.kind] && node.name && !bundledPlaceIds.has(node.id))
+    .map((node) => ({
+      id: node.id,
+      name: node.name,
+      floor: floorLabel(node.floor),
+      image: '',
+      days: '',
+      hours: [],
+      lunch_break: '',
+      contact: '',
+      note: '',
+    })),
+];
 
 // Shrinks a photo to at most 900 px wide as a JPEG data URL small enough
 // for one Firestore document, lowering the quality until it fits. The
@@ -3038,7 +3059,9 @@ function OfficeInfoPanel() {
   const pickable = kindFilter === 'all'
     ? officeDefaults
     : officeDefaults.filter((item) => placeKindById[item.id] === kindFilter);
-  const floors = [...new Set(pickable.map((item) => item.floor))];
+  const floors = [...new Set(pickable.map((item) => item.floor))].sort(
+    (a, b) => floorOrder.indexOf(a) - floorOrder.indexOf(b),
+  );
 
   function changeKindFilter(kind) {
     setKindFilter(kind);
@@ -3086,7 +3109,7 @@ function OfficeInfoPanel() {
     event.preventDefault();
     run(
       () => savePlaceInfo(place, { ...form, hours: form.hours.split('\n') }),
-      'Saved. Students see the new details the next time they tap this office.',
+      'Saved. Students see the new details the next time they tap this place.',
     );
   }
 
@@ -3163,7 +3186,8 @@ function OfficeInfoPanel() {
           <h3>Place Information</h3>
           <p>
             Pictures, hours, lunch break and notes students see when they tap an office,
-            lab, facility or entrance on the map. Changes show in the app right away.
+            classroom, lab, facility or entrance on the map. Changes show in the app right
+            away.
           </p>
         </div>
       </div>
