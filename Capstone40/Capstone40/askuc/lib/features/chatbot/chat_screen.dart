@@ -122,7 +122,13 @@ class _ChatScreenState extends State<ChatScreen> {
       _messageController.clear();
     });
 
-    unawaited(_recordChatbotQuery(message));
+    final goingTo = _askingStartFor;
+
+    // An answer to "Where are you right now?" (e.g. "GATE 2") isn't a
+    // question, so it stays out of the admin's Inquiry Monitoring.
+    if (goingTo == null || _isNewQuestion(message)) {
+      unawaited(_recordChatbotQuery(message));
+    }
 
     _scrollToBottom();
 
@@ -132,7 +138,6 @@ class _ChatScreenState extends State<ChatScreen> {
     // A new question instead goes on to a normal answer.
     // --------------------------------------------------------------
 
-    final goingTo = _askingStartFor;
     if (goingTo != null && !_isNewQuestion(message)) {
       final from = (await CampusPlaces.current()).find(message);
       if (!mounted) {
@@ -449,15 +454,21 @@ class _ChatScreenState extends State<ChatScreen> {
     return false;
   }
 
+  /// Saves [question] for the admin's Inquiry Monitoring page, which lists
+  /// what students ask and turns repeated questions into FAQs. Capped at 500
+  /// characters to keep each record small.
   Future<void> _recordChatbotQuery(String question) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
       return;
     }
 
+    final text = question.trim();
     try {
       await FirebaseFirestore.instance.collection('chatbotQueries').add({
         'userId': user.uid,
+        'question': text.length > 500 ? text.substring(0, 500) : text,
+        'language': _recognizeLanguage(question),
         'intent': _recognizeIntent(question),
         'recommendationRule': _recognizeIntent(question),
         'createdAt': FieldValue.serverTimestamp(),
