@@ -39,7 +39,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       await AuthService.loginStudent(
-        email: _emailController.text,
+        identifier: _emailController.text,
         password: _passwordController.text,
       );
 
@@ -51,18 +51,21 @@ class _LoginScreenState extends State<LoginScreen> {
         (route) => false,
       );
     } on FirebaseAuthException catch (e) {
-      String message = 'Login failed. Please check your email and password.';
+      String message =
+          'Login failed. Please check your email or student ID and password.';
 
       if (e.code == 'student-not-found') {
-        message = 'No student found for this ID.';
+        message = 'No student account found for this student ID.';
       } else if (e.code == 'student-email-missing') {
         message = 'This student profile is missing an email.';
-      } else if (e.code == 'wrong-password') {
-        message = 'Incorrect password.';
+      } else if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
+        message = 'Incorrect email/student ID or password.';
       } else if (e.code == 'user-not-found') {
-        message = 'No account found for this student ID.';
+        message = 'No account found for this email.';
       } else if (e.code == 'invalid-email') {
-        message = 'Please enter a valid student ID.';
+        message = 'Please enter a valid email or student ID.';
+      } else if (e.code == 'too-many-requests') {
+        message = 'Too many attempts. Please wait a moment and try again.';
       } else if (e.code == 'user-disabled') {
         message = 'This account has been disabled.';
       } else if (e.code == 'student-removed') {
@@ -95,36 +98,40 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _forgotPassword() async {
-    final email = _emailController.text.trim();
+    final identifier = _emailController.text.trim();
 
-    if (email.isEmpty) {
+    if (identifier.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter your email first.')),
-      );
-      return;
-    }
-
-    if (!email.contains('@')) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter a valid email for password reset.')),
+        const SnackBar(
+          content: Text('Please enter your email or student ID first.'),
+        ),
       );
       return;
     }
 
     try {
+      final email = await AuthService.resolveLoginEmail(identifier);
       await AuthService.resetPasswordForEmail(email);
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Password reset email sent. Check your inbox.'),
+        SnackBar(
+          content: Text(
+            AuthService.isEmailIdentifier(identifier)
+                ? 'Password reset email sent. Check your inbox.'
+                : 'Password reset email sent to the email linked to this student ID.',
+          ),
         ),
       );
     } on FirebaseAuthException catch (e) {
       String message = 'Unable to send password reset email.';
 
-      if (e.code == 'user-not-found') {
+      if (e.code == 'student-not-found') {
+        message = 'No student account found for this student ID.';
+      } else if (e.code == 'student-email-missing') {
+        message = 'This student profile is missing an email.';
+      } else if (e.code == 'user-not-found') {
         message = 'No account is registered for this email.';
       } else if (e.code == 'invalid-email') {
         message = 'Please enter a valid email address.';
@@ -216,16 +223,25 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 45),
 
                 // ==================================================
-                // EMAIL
+                // EMAIL OR STUDENT ID
                 // ==================================================
-                _fieldLabel('Email'),
+                _fieldLabel('Email or Student ID'),
 
                 const SizedBox(height: 7),
 
                 TextFormField(
                   controller: _emailController,
 
-                  keyboardType: TextInputType.emailAddress,
+                  // Plain text keyboard so both "name@uc.edu.ph" and a
+                  // student ID are easy to type.
+                  keyboardType: TextInputType.text,
+                  textInputAction: TextInputAction.next,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  autofillHints: const [
+                    AutofillHints.email,
+                    AutofillHints.username,
+                  ],
 
                   style: const TextStyle(
                     fontSize: 12,
@@ -251,6 +267,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
                   decoration: _inputDecoration(
                     hintText: 'Enter your email or student ID',
+                    prefixIcon: const Icon(
+                      Icons.person_outline,
+                      size: 19,
+                      color: Color(0xFF9AA6AE),
+                    ),
                   ),
                 ),
 
@@ -283,6 +304,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
                   decoration: _inputDecoration(
                     hintText: 'Enter your password',
+
+                    prefixIcon: const Icon(
+                      Icons.lock_outline,
+                      size: 19,
+                      color: Color(0xFF9AA6AE),
+                    ),
 
                     suffixIcon: IconButton(
                       icon: Icon(
@@ -452,10 +479,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
   InputDecoration _inputDecoration({
     required String hintText,
+    Widget? prefixIcon,
     Widget? suffixIcon,
   }) {
     return InputDecoration(
       hintText: hintText,
+
+      prefixIcon: prefixIcon,
 
       hintStyle: const TextStyle(
         color: Color(0xFFAFBBC2),

@@ -13,36 +13,25 @@ class AuthService {
     return trimmed.replaceAll(RegExp(r'\s+'), '');
   }
 
-  static Future<UserCredential> loginStudent({
-    required String email,
-    required String password,
-  }) async {
-    final normalizedIdentifier = normalizeLoginIdentifier(email);
-    final trimmedEmail = normalizedIdentifier.contains('@')
-        ? normalizedIdentifier.toLowerCase()
-        : normalizedIdentifier;
+  static bool isEmailIdentifier(String value) => value.trim().contains('@');
 
-    // setPersistence() is web-only; it throws UnimplementedError on Android/iOS.
-    if (kIsWeb) {
-      await FirebaseAuth.instance.setPersistence(Persistence.NONE);
-    }
-
-    if (trimmedEmail.contains('@')) {
-      final userCredential = await FirebaseAuth.instance
-          .signInWithEmailAndPassword(email: trimmedEmail, password: password);
-      await _requireStudentProfile(userCredential.user);
-      return userCredential;
+  /// Turns what the student typed (an email or a student ID) into the email
+  /// their Firebase login uses. A student ID is looked up in their profile.
+  static Future<String> resolveLoginEmail(String identifier) async {
+    final normalized = normalizeLoginIdentifier(identifier);
+    if (normalized.contains('@')) {
+      return normalized;
     }
 
     final students = await FirebaseFirestore.instance
         .collection(studentsCollection)
-        .where('studentId', isEqualTo: trimmedEmail)
+        .where('studentId', isEqualTo: normalized)
         .limit(1)
         .get();
 
     if (students.docs.isEmpty) {
       throw FirebaseAuthException(
-        code: 'user-not-found',
+        code: 'student-not-found',
         message: 'No student account found for this ID.',
       );
     }
@@ -57,8 +46,22 @@ class AuthService {
       );
     }
 
+    return profileEmail;
+  }
+
+  /// Signs in with an email or a student ID ([identifier]) and a password.
+  static Future<UserCredential> loginStudent({
+    required String identifier,
+    required String password,
+  }) async {
+    // setPersistence() is web-only; it throws UnimplementedError on Android/iOS.
+    if (kIsWeb) {
+      await FirebaseAuth.instance.setPersistence(Persistence.NONE);
+    }
+
+    final email = await resolveLoginEmail(identifier);
     final userCredential = await FirebaseAuth.instance.signInWithEmailAndPassword(
-      email: profileEmail,
+      email: email,
       password: password,
     );
     await _requireStudentProfile(userCredential.user);
