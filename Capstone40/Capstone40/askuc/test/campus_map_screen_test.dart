@@ -1,10 +1,11 @@
 import 'package:flutter/foundation.dart' show Uint8List;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:askuc/features/navigation/campus_map_screen.dart';
 import 'package:askuc/features/navigation/pathway_tree.dart';
 import 'package:askuc/features/navigation/place_info.dart';
+import 'package:askuc/features/navigation/route_directions.dart';
 import 'package:askuc/features/navigation/route_request.dart';
 import 'package:askuc/widgets/tilted_campus_map.dart';
 
@@ -310,6 +311,65 @@ void main() {
       final size = tester.getSize(find.byType(TiltedCampusMap));
       final arrival = map.controller!.positionOf(change.to.id)!;
       expect((Offset.zero & size).deflate(20).contains(arrival), isTrue);
+    });
+
+    testWidgets('step-by-step directions walk the route one step at a time', (
+      tester,
+    ) async {
+      await pumpScreen(tester);
+      await choose(tester, 'Select starting point', 'dean', 'CICS Dean Office');
+      await choose(tester, 'Select destination', '734', 'Physics Lab 734');
+      await tester.tap(find.text('GENERATE ROUTE'));
+      await tester.pumpAndSettle();
+
+      final route = [for (final id in mapIn(tester).routeIds) graph.byId(id)!];
+      final steps = routeDirections(route, graph.nodes);
+      expect(find.text('Directions'), findsOneWidget);
+      expect(find.textContaining('${steps.length} steps'), findsOneWidget);
+
+      // START shows the first step in the fields' place.
+      await tester.tap(find.text('START'));
+      await tester.pumpAndSettle();
+      expect(find.text('STEP 1 OF ${steps.length}'), findsOneWidget);
+      expect(find.text(steps.first.text), findsOneWidget);
+      expect(find.text('GENERATE ROUTE'), findsNothing);
+
+      // NEXT moves on, and the map follows to that step's floor.
+      for (var i = 1; i < steps.length; i++) {
+        await tester.tap(find.text('NEXT'));
+        await tester.pumpAndSettle();
+        expect(find.text('STEP ${i + 1} OF ${steps.length}'), findsOneWidget);
+        expect(find.text(steps[i].text), findsOneWidget);
+        expect(mapIn(tester).focusedFloor, steps[i].floor);
+      }
+      expect(steps.last.floor, 7);
+
+      // BACK goes back a step.
+      await tester.tap(find.text('BACK'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('STEP ${steps.length - 1} OF ${steps.length}'),
+        findsOneWidget,
+      );
+
+      // The list jumps to any step.
+      await tester.tap(find.byTooltip('All steps'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1. ${steps.first.text}'));
+      await tester.pumpAndSettle();
+      expect(find.text('STEP 1 OF ${steps.length}'), findsOneWidget);
+
+      // DONE on the last step leaves step mode with the route still shown.
+      for (var i = 1; i < steps.length; i++) {
+        await tester.tap(find.text('NEXT'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('DONE'));
+      await tester.pump();
+      expect(find.text('You have arrived at Physics Lab 734.'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('GENERATE ROUTE'), findsOneWidget);
+      expect(mapIn(tester).routeIds, isNotEmpty);
     });
 
     testWidgets('a pathway on show moves off stairs that close', (

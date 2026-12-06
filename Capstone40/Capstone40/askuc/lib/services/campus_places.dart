@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
+import 'hidden_places.dart';
 import 'place_names.dart';
 
 /// A place on the campus map the chatbot can name: what campus_graph.json
@@ -69,9 +70,27 @@ class CampusPlaces {
   /// out. Loads once and is shared.
   static final Future<CampusPlaces> instance = _load();
 
-  /// [instance] with the names admins gave places (see [PlaceNames]).
-  static Future<CampusPlaces> current() async =>
-      (await instance).withNames(await PlaceNames.load());
+  /// [instance] with the names admins gave places (see [PlaceNames]) and
+  /// without the places they removed (see [HiddenPlaces]).
+  static Future<CampusPlaces> current() async {
+    final loaded = await Future.wait([
+      instance,
+      PlaceNames.load(),
+      HiddenPlaces.load(),
+    ]);
+    return (loaded[0] as CampusPlaces)
+        .withNames(loaded[1] as Map<String, String>)
+        .without(loaded[2] as Set<String>);
+  }
+
+  /// These places without the ones in [ids].
+  CampusPlaces without(Set<String> ids) {
+    if (ids.isEmpty) return this;
+    return CampusPlaces([
+      for (final place in places)
+        if (!ids.contains(place.id)) place,
+    ]);
+  }
 
   /// These places with the ones in [names] (id → new name) renamed.
   CampusPlaces withNames(Map<String, String> names) {

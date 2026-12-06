@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:askuc/widgets/tilted_campus_map.dart';
@@ -76,6 +76,8 @@ void main() {
     WidgetTester tester, {
     int? floor = 5,
     CampusMapController? controller,
+    List<String> routeIds = const [],
+    String? walkerId,
   }) async {
     final map = controller ?? CampusMapController();
     await tester.pumpWidget(
@@ -89,6 +91,8 @@ void main() {
               controller: map,
               plans: plans,
               focusedFloor: floor,
+              routeIds: routeIds,
+              walkerId: walkerId,
             ),
           ),
         ),
@@ -191,6 +195,141 @@ void main() {
     await tester.pumpAndSettle();
     final off = (map.rotation - before) % (2 * math.pi);
     expect(math.min(off, 2 * math.pi - off), lessThan(1e-6));
+  });
+
+  testWidgets('a heading turns the map so that way points up', (
+    tester,
+  ) async {
+    final map = await pumpMap(tester);
+    final before = map.rotation;
+    final from = named('5F Stairs 6 Near Gate 4');
+    final to = graph.nodes.firstWhere(
+      (n) => n.floor == from.floor && (n.x - from.x).abs() > 100,
+    );
+    map.centerOn(
+      from.id,
+      zoom: 1,
+      heading: math.atan2(to.y - from.y, to.x - from.x),
+    );
+    await tester.pumpAndSettle();
+
+    final middle = tester
+        .getSize(find.byType(TiltedCampusMap))
+        .center(Offset.zero);
+    final a = map.positionOf(from.id)!, b = map.positionOf(to.id)!;
+    expect((a - middle).distance, lessThan(1));
+    expect((b.dx - a.dx).abs(), lessThan(1e-6));
+    expect(b.dy, lessThan(a.dy));
+
+    map.centerOn(from.id, upright: true);
+    await tester.pumpAndSettle();
+    final off = (map.rotation - before) % (2 * math.pi);
+    expect(math.min(off, 2 * math.pi - off), lessThan(1e-6));
+  });
+
+  testWidgets('turning in place keeps the spot in the middle all the way', (
+    tester,
+  ) async {
+    final map = await pumpMap(tester);
+    final stairs = named('5F Stairs 6 Near Gate 4');
+    map.centerOn(stairs.id, zoom: 1.3);
+    await tester.pumpAndSettle();
+    final middle = tester
+        .getSize(find.byType(TiltedCampusMap))
+        .center(Offset.zero);
+
+    // A half turn, like a U-turn in the directions.
+    map.centerOn(stairs.id, heading: math.pi / 2 - map.rotation);
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 80));
+      final at = map.positionOf(stairs.id)!;
+      expect((at - middle).distance, lessThan(1), reason: 'frame $i');
+    }
+    await tester.pumpAndSettle();
+  });
+
+  /// The shortest walk on [floor] between two of its nodes far apart, by
+  /// counting links.
+  List<String> walkOn(int floor) {
+    final on = {
+      for (final n in graph.nodes)
+        if (n.floor == floor) n.id: n,
+    };
+    final links = <String, List<String>>{};
+    for (final e in graph.edges) {
+      if (on.containsKey(e.from) && on.containsKey(e.to)) {
+        links.putIfAbsent(e.from, () => []).add(e.to);
+        links.putIfAbsent(e.to, () => []).add(e.from);
+      }
+    }
+    final start = links.keys.first;
+    final back = <String, String?>{start: null};
+    final queue = [start];
+    for (var i = 0; i < queue.length; i++) {
+      for (final next in links[queue[i]]!) {
+        if (back.containsKey(next)) continue;
+        back[next] = queue[i];
+        queue.add(next);
+      }
+    }
+    final path = <String>[];
+    for (String? at = queue.last; at != null; at = back[at]) {
+      path.insert(0, at);
+    }
+    return path;
+  }
+
+  testWidgets('the arrow walks along the route and the map follows it', (
+    tester,
+  ) async {
+    final route = walkOn(5);
+    expect(route.length, greaterThan(6));
+    final first = route[1], next = route[route.length - 2];
+
+    final map = await pumpMap(tester, routeIds: route, walkerId: first);
+    map.centerOn(first, zoom: 1.3);
+    await tester.pumpAndSettle();
+    final size = tester.getSize(find.byType(TiltedCampusMap));
+    expect(map.walkerPosition, isNotNull);
+    expect((map.walkerPosition! - map.positionOf(first)!).distance, lessThan(2));
+
+    /// How far [p] is from the route as drawn on screen right now.
+    double offRoute(Offset p) {
+      var best = double.infinity;
+      for (var i = 0; i + 1 < route.length; i++) {
+        final a = map.positionOf(route[i])!, b = map.positionOf(route[i + 1])!;
+        final ab = b - a;
+        final len2 = ab.dx * ab.dx + ab.dy * ab.dy;
+        final t = len2 == 0
+            ? 0.0
+            : (((p - a).dx * ab.dx + (p - a).dy * ab.dy) / len2).clamp(0.0, 1.0);
+        best = math.min(best, (p - (a + ab * t)).distance);
+      }
+      return best;
+    }
+
+    // Next step: the map glides there and the arrow walks.
+    map.centerOn(next, zoom: 1.3);
+    await pumpMap(tester, controller: map, routeIds: route, walkerId: next);
+    var moving = 0;
+    Offset? last;
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 70));
+      final at = map.walkerPosition!;
+      // It walks along the route line (the drawn line cuts a few corridor
+      // corners, so allow a little), and the map keeps it in view.
+      expect(offRoute(at), lessThan(25), reason: 'frame $i');
+      expect((Offset.zero & size).contains(at), isTrue, reason: 'frame $i');
+      if (last != null && (at - last).distance > 0.5) moving++;
+      last = at;
+    }
+    expect(moving, greaterThan(3)); // it really moves, not jumps
+    await tester.pumpAndSettle();
+    expect((map.walkerPosition! - map.positionOf(next)!).distance, lessThan(25));
+
+    // No arrow outside step mode.
+    await pumpMap(tester, controller: map, routeIds: route);
+    expect(map.walkerPosition, isNull);
   });
 
   testWidgets('a pinch without a twist keeps the angle', (tester) async {
@@ -309,15 +448,8 @@ void main() {
     });
 
     test('never cuts through a wall', () {
-      final walk = [
-        hall('a', 0, 0),
-        hall('b', 30, 6),
-        hall('c', 60, 0),
-      ];
-      expect(
-        ids(tidyRoute(walk, clear: (a, b) => false)),
-        ['a', 'b', 'c'],
-      );
+      final walk = [hall('a', 0, 0), hall('b', 30, 6), hall('c', 60, 0)];
+      expect(ids(tidyRoute(walk, clear: (a, b) => false)), ['a', 'b', 'c']);
     });
 
     test('never leaves out a room, door or stairs', () {

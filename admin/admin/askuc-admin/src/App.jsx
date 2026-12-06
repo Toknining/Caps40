@@ -22,17 +22,20 @@ import {
   auth,
   checkForAdminAccount,
   closeMapStops,
+  hidePlace,
   MAX_PLACE_IMAGE_LENGTH,
   MAX_PLACE_PICTURES,
   removePlaceImage,
   resetPlaceInfo,
   resetPlaceName,
+  restorePlace,
   savePlaceImage,
   savePlaceInfo,
   savePlaceName,
   subscribeToPlaceImages,
   subscribeToPlaceInfo,
   subscribeToPlaceNames,
+  subscribeToHiddenPlaces,
   createBlockedWord,
   createAdminAccount,
   createAdminStaffAccount,
@@ -63,7 +66,9 @@ import {
   subscribeToFaqCount,
   subscribeToMapClosures,
   subscribeToNavigationSearches,
-  subscribeToStudentCount,
+  subscribeToUserCount,
+  subscribeToGuestCount,
+  userTypeLabels,
   updateAnnouncement,
   updateCurrentAdminName,
   updateFaq,
@@ -864,26 +869,40 @@ function ProfileSettingsPage({ adminProfile, onProfileUpdated }) {
 }
 
 function Dashboard({ setActivePage }) {
-  const [studentCount, setStudentCount] = useState(0);
+  const [userCount, setUserCount] = useState({ total: 0, students: 0, admins: 0 });
+  // null until loaded, or when the guests list can't be read.
+  const [guestCount, setGuestCount] = useState(null);
   const [announcementCount, setAnnouncementCount] = useState(0);
   const [faqCount, setFaqCount] = useState(0);
   const [chatbotQueries, setChatbotQueries] = useState([]);
   const [navigationSearches, setNavigationSearches] = useState([]);
-  const [loadingStudents, setLoadingStudents] = useState(true);
+  const [loadingUsers, setLoadingUsers] = useState(true);
   const [loadingAnnouncements, setLoadingAnnouncements] = useState(true);
   const [loadingFaqs, setLoadingFaqs] = useState(true);
   const [loadingChatbotQueries, setLoadingChatbotQueries] = useState(true);
 
   useEffect(() => {
-    const unsubscribe = subscribeToStudentCount(
-      (count) => {
-        setStudentCount(count);
-        setLoadingStudents(false);
+    const unsubscribe = subscribeToUserCount(
+      (counts) => {
+        setUserCount(counts);
+        setLoadingUsers(false);
       },
       (error) => {
-        console.error('Failed to load student count:', error);
-        setStudentCount(0);
-        setLoadingStudents(false);
+        console.error('Failed to load user count:', error);
+        setUserCount({ total: 0, students: 0, admins: 0 });
+        setLoadingUsers(false);
+      },
+    );
+
+    return () => unsubscribe && unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToGuestCount(
+      (count) => setGuestCount(count),
+      (error) => {
+        console.error('Failed to load guest count:', error);
+        setGuestCount(null);
       },
     );
 
@@ -957,10 +976,18 @@ function Dashboard({ setActivePage }) {
 
         <StatCard
           icon="♙"
-          title="Students"
-          value={loadingStudents ? 'Loading...' : String(studentCount)}
+          title="Users"
+          value={loadingUsers ? 'Loading...' : String(userCount.total)}
           change="Live"
-          description="Total student accounts"
+          description={
+            loadingUsers
+              ? 'Total user accounts'
+              : `${userCount.students} ${userCount.students === 1 ? 'student' : 'students'}, `
+                + `${userCount.admins} ${userCount.admins === 1 ? 'admin' : 'admins'}`
+                + (guestCount === null
+                  ? ''
+                  : ` · ${guestCount} guest ${guestCount === 1 ? 'visit' : 'visits'}`)
+          }
         />
 
         <StatCard
@@ -1940,7 +1967,10 @@ function UsersPage() {
                   <div className="announcement-badge">{student.studentId || 'ID'}</div>
                   <div className="announcement-copy">
                     <strong>{student.firstName} {student.lastName}</strong>
-                    <span>{student.email}</span>
+                    <span>
+                      {student.email}
+                      {userTypeLabels[student.userType] && ` · ${userTypeLabels[student.userType]}`}
+                    </span>
                   </div>
                   <div className="announcement-action-row" style={{ marginLeft: 'auto' }}>
                     <button
@@ -2979,6 +3009,27 @@ function OfficeInfoPanel() {
   const [names, setNames] = useState({});
   const [namesError, setNamesError] = useState('');
   const [nameDraft, setNameDraft] = useState('');
+  // Places removed from the app's map, by place id.
+  const [hidden, setHidden] = useState({});
+  const [hiddenError, setHiddenError] = useState('');
+
+  useEffect(() => {
+    const unsubscribe = subscribeToHiddenPlaces(
+      (items) => {
+        setHidden(items);
+        setHiddenError('');
+      },
+      (subscriptionError) => {
+        console.error('Failed to load removed places:', subscriptionError);
+        setHiddenError(
+          'Could not load removed places. Deploy the Firestore rules in the '
+            + 'Database folder, then reload this page.',
+        );
+      },
+    );
+
+    return () => unsubscribe();
+  }, []);
 
   useEffect(() => {
     const unsubscribe = subscribeToPlaceNames(
@@ -3179,6 +3230,30 @@ function OfficeInfoPanel() {
     run(() => resetPlaceName(place), `Back to the original name, ${place.name}.`);
   }
 
+  const isHidden = Boolean(hidden[placeId]);
+  const hiddenCount = officeDefaults.filter((item) => hidden[item.id]).length;
+  const hideLocked = saving || Boolean(hiddenError);
+
+  function onHide() {
+    if (
+      !window.confirm(
+        `Remove "${placeName}" (${place.floor}) from the app?\n\n`
+          + 'Students will no longer see it on the map, in the place lists or in the '
+          + 'chatbot. You can restore it at any time.',
+      )
+    ) {
+      return;
+    }
+    run(
+      () => hidePlace(place, placeName),
+      `${placeName} removed. It disappears from the app the next time the map or chatbot loads.`,
+    );
+  }
+
+  function onRestore() {
+    run(() => restorePlace(place), `${placeName} is back on the map.`);
+  }
+
   return (
     <section className="map-preview office-info">
       <div className="map-preview-header">
@@ -3235,6 +3310,7 @@ function OfficeInfoPanel() {
                         {shownName(item)}
                         {names[item.id] ? ` (was ${item.name})` : ''}
                         {edits[item.id] ? ' (edited)' : ''}
+                        {hidden[item.id] ? ' (removed)' : ''}
                       </option>
                     ))}
                 </optgroup>
@@ -3280,6 +3356,43 @@ function OfficeInfoPanel() {
                   : 'Renames this place on the map, in the place lists and in the chatbot.')}
             </p>
           </form>
+
+          <div className="form-group office-info-remove">
+            <label>On the app&apos;s map</label>
+            {isHidden && (
+              <div className="map-alert" role="status">
+                Removed from the app. Students don&apos;t see this place on the map, in the
+                place lists or in the chatbot.
+              </div>
+            )}
+            <div className="office-info-photo-actions">
+              {isHidden ? (
+                <button
+                  type="button"
+                  className="small-button"
+                  disabled={hideLocked}
+                  onClick={onRestore}
+                >
+                  Restore to map
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="small-button danger"
+                  disabled={hideLocked}
+                  onClick={onHide}
+                >
+                  Remove from map
+                </button>
+              )}
+            </div>
+            <p className="map-panel-note">
+              {hiddenError
+                || `For rooms or offices that don't exist on that floor. Routes to other places still work. ${
+                  hiddenCount === 1 ? '1 place' : `${hiddenCount} places`
+                } removed; they're marked "(removed)" in the list above.`}
+            </p>
+          </div>
 
           {image ? (
             <img className="office-info-photo" src={image} alt={placeName} />
@@ -3635,6 +3748,8 @@ function InquiriesPage() {
       student?.firstName,
       student?.lastName,
       student?.studentId,
+      item.guest ? 'guest' : '',
+      userTypeLabels[item.userType],
     ].filter(Boolean).join(' ').toLowerCase();
     return haystack.includes(searchText);
   });
@@ -3666,7 +3781,7 @@ function InquiriesPage() {
       <div className="module-heading">
         <div>
           <h1>Inquiry Monitoring</h1>
-          <p>Questions students ask the AskUC chatbot, newest first.</p>
+          <p>Questions students and guests ask the AskUC chatbot, newest first.</p>
         </div>
       </div>
 
@@ -3766,7 +3881,7 @@ function InquiriesPage() {
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search question, student name or ID..."
+            placeholder="Search question, name, ID, type or guest..."
           />
           <select value={topic} onChange={(event) => setTopic(event.target.value)}>
             <option value="all">All topics</option>
@@ -3790,9 +3905,13 @@ function InquiriesPage() {
           <div className="feedback-list">
             {shown.map((item) => {
               const student = students[item.userId];
-              const name = student
-                ? `${student.firstName || ''} ${student.lastName || ''}`.trim() || 'Student'
-                : 'Student';
+              const name = item.guest
+                ? 'Guest'
+                : student
+                  ? `${student.firstName || ''} ${student.lastName || ''}`.trim() || 'Student'
+                  : 'Student';
+              // A guest's tag would only repeat their name.
+              const typeLabel = item.guest ? '' : userTypeLabels[item.userType];
               const createdAt = item.createdAt?.toDate?.();
               const hasQuestion = typeof item.question === 'string' && item.question.trim();
 
@@ -3804,6 +3923,7 @@ function InquiriesPage() {
                       {student?.studentId && <span className="inquiry-meta"> · {student.studentId}</span>}
                       <div className="inquiry-tags">
                         <span className="inquiry-tag">{inquiryTopicLabel(item.intent)}</span>
+                        {typeLabel && <span className="inquiry-tag muted">{typeLabel}</span>}
                         {item.language && <span className="inquiry-tag muted">{item.language}</span>}
                       </div>
                     </div>

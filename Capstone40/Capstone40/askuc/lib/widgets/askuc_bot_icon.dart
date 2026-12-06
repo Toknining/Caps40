@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The AskUC chatbot's face: a smiling robot in a speech bubble. The image is
 /// a white shape on a clear background, so it takes on any [color].

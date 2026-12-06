@@ -1,5 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 
 import '../../app/routes.dart';
@@ -25,6 +25,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   bool _isSubmitting = false;
+
+  /// What kind of student is registering; null until one is picked.
+  UserType? _userType;
 
   @override
   void dispose() {
@@ -54,6 +57,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         studentId: _studentIdController.text,
         email: _emailController.text,
         password: _passwordController.text,
+        userType: _userType!,
       );
 
       if (!mounted) return;
@@ -243,17 +247,55 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 const SizedBox(height: 10),
 
                 // ==================================================
+                // USER TYPE
+                // ==================================================
+                _fieldLabel('I am a'),
+
+                const SizedBox(height: 7),
+
+                DropdownButtonFormField<UserType>(
+                  initialValue: _userType,
+                  isExpanded: true,
+                  hint: const Text(
+                    'Choose what describes you',
+                    style: TextStyle(color: Color(0xFFAFBBC2), fontSize: 11),
+                  ),
+                  style: const TextStyle(fontSize: 12, color: Color(0xFF34454F)),
+                  items: [
+                    for (final type in UserType.values)
+                      DropdownMenuItem(value: type, child: Text(type.label)),
+                  ],
+                  onChanged: (type) {
+                    setState(() {
+                      _userType = type;
+                    });
+                  },
+                  validator: (type) =>
+                      type == null ? 'Please choose what describes you' : null,
+                  decoration: _dropdownDecoration(),
+                ),
+
+                const SizedBox(height: 10),
+
+                // ==================================================
                 // STUDENT ID
                 // ==================================================
-                _fieldLabel('Student ID'),
+                _fieldLabel(
+                  _userType == null || _userType!.studentIdRequired
+                      ? 'Student ID'
+                      : 'Student ID (optional)',
+                ),
 
                 const SizedBox(height: 7),
 
                 _inputField(
                   controller: _studentIdController,
-                  hintText: 'Enter your student ID',
+                  hintText: _userType == null || _userType!.studentIdRequired
+                      ? 'Enter your student ID'
+                      : "Leave blank if you don't have one yet",
                   validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
+                    final required = _userType?.studentIdRequired ?? true;
+                    if (required && (value == null || value.trim().isEmpty)) {
                       return 'Please enter your student ID';
                     }
 
@@ -567,6 +609,24 @@ class _RegisterScreenState extends State<RegisterScreen> {
           borderSide: const BorderSide(color: Colors.redAccent, width: 1.2),
         ),
       ),
+    );
+  }
+
+  /// The same look as [_inputField], for the user type dropdown.
+  InputDecoration _dropdownDecoration() {
+    OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: color, width: width),
+    );
+
+    return InputDecoration(
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      enabledBorder: border(const Color(0xFFD1E0E7), 1),
+      focusedBorder: border(const Color(0xFF0866E8), 1.2),
+      errorBorder: border(Colors.redAccent, 1),
+      focusedErrorBorder: border(Colors.redAccent, 1.2),
     );
   }
 }

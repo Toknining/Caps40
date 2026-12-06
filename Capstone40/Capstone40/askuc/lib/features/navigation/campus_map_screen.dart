@@ -1,11 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show Uint8List, listEquals;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../widgets/tilted_campus_map.dart';
 import 'pathway_tree.dart';
 import 'place_info.dart';
+import 'route_directions.dart';
 import 'route_request.dart';
 
 /// Campus Map tab: the 2.5D map on top, then the starting point, destination
@@ -94,6 +95,26 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
   MapNode? _destination;
   List<String> _routeIds = const [];
 
+  /// The step on show in step mode, which walks the route one instruction
+  /// at a time; null shows the route as a whole.
+  int? _step;
+
+  /// [_routeIds] as written directions, workeds out again only when the
+  /// route or the places' names change.
+  List<RouteStep> _stepsCache = const [];
+  List<String>? _stepsRoute;
+  CampusGraph? _stepsGraph;
+
+  List<RouteStep> get _steps {
+    if (!identical(_stepsRoute, _routeIds) ||
+        !identical(_stepsGraph, widget.graph)) {
+      _stepsRoute = _routeIds;
+      _stepsGraph = widget.graph;
+      _stepsCache = routeDirections(_route, widget.graph.nodes);
+    }
+    return _stepsCache;
+  }
+
   late final List<int> _floors =
       widget.plans.map((p) => p.floor).toSet().toList()..sort();
 
@@ -114,6 +135,14 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
             ? a.name.compareTo(b.name)
             : a.floor.compareTo(b.floor),
       );
+
+  /// [place] as it is in the current graph; null when it's gone or an admin
+  /// removed it from the map.
+  MapNode? _stillAPlace(MapNode? place) {
+    if (place == null) return null;
+    final now = widget.graph.byId(place.id);
+    return now == null || now.kind == 'hall' ? null : now;
+  }
 
   @override
   void initState() {
@@ -140,9 +169,11 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     if (requests == null || request == null) return;
     requests.value = null;
 
-    final to = widget.graph.byId(request.toId);
+    final to = _stillAPlace(widget.graph.byId(request.toId));
     final fromId = request.fromId;
-    final from = fromId == null ? null : widget.graph.byId(fromId);
+    final from = fromId == null
+        ? null
+        : _stillAPlace(widget.graph.byId(fromId));
     if (to == null || (fromId != null && from == null)) return;
     for (final place in [?from, to]) {
       final whyNot = _whyNot(place);
@@ -156,13 +187,18 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
       _start = from;
       _destination = to;
       _routeIds = const [];
+      _step = null;
       _showMissing = false;
       _focusedFloor = (from ?? to).floor;
     });
     if (from != null) {
       _generateRoute();
     } else {
-      _map.centerOn(to.id, zoom: math.max(_map.zoom, _placeZoom));
+      _map.centerOn(
+        to.id,
+        zoom: math.max(_map.zoom, _placeZoom),
+        upright: true,
+      );
     }
   }
 
@@ -171,18 +207,30 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
   @override
   void didUpdateWidget(CampusMapScreen old) {
     super.didUpdateWidget(old);
+    // Step mode may end below; if it does, the map turns back after this
+    // frame, as when leaving it by hand.
+    final wasStepping = _step != null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && wasStepping && _step == null) _map.resetRotation();
+    });
     if (old.routeRequests != widget.routeRequests) {
       old.routeRequests?.removeListener(_takeRouteRequest);
       widget.routeRequests?.addListener(_takeRouteRequest);
     }
-    // An admin renamed a place: the lists and the chosen places take the
-    // new names (build() runs right after this).
+    // An admin renamed or removed a place: the lists and the chosen places
+    // take the new names, and a removed place is no longer chosen (build()
+    // runs right after this).
     if (old.graph != widget.graph) {
       _places = _placesOf(widget.graph);
-      _start = _start == null ? null : widget.graph.byId(_start!.id);
-      _destination = _destination == null
-          ? null
-          : widget.graph.byId(_destination!.id);
+      final start = _stillAPlace(_start);
+      final destination = _stillAPlace(_destination);
+      if ((_start != null && start == null) ||
+          (_destination != null && destination == null)) {
+        _routeIds = const [];
+      }
+      _step = null;
+      _start = start;
+      _destination = destination;
     }
     final from = _start;
     final to = _destination;
@@ -197,6 +245,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     if (listEquals(route, _routeIds)) return;
     final closedOnRoute = _routeIds.where(widget.closedIds.contains).toList();
     _routeIds = route; // build() runs right after this
+    _step = null;
     final message = closedOnRoute.isEmpty
         ? 'Stairs, an elevator or a door reopened. Showing an updated '
               'pathway.'
@@ -264,6 +313,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
         _destination = place;
       }
       _routeIds = const []; // the drawn pathway no longer matches the fields
+      _step = null;
       _focusedFloor = place.floor;
     });
     _map.centerOn(place.id, zoom: math.max(_map.zoom, _placeZoom));
@@ -326,11 +376,12 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     }
     setState(() {
       _routeIds = route;
+      _step = null;
       _focusedFloor = from.floor;
     });
     widget.onRouteShown?.call(from, to);
     // Like starting directions in Google Maps: glide to where the walk begins.
-    _map.centerOn(from.id, zoom: _routeZoom);
+    _map.centerOn(from.id, zoom: _routeZoom, upright: true);
   }
 
   /// Takes the pathway off the map and empties both fields.
@@ -339,15 +390,69 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
       _start = null;
       _destination = null;
       _routeIds = const [];
+      _step = null;
       _showMissing = false;
     });
   }
 
   void _recenter() {
+    // In step mode, back to where the step on show happens.
+    if (_step case final step?) {
+      _showStep(step);
+      return;
+    }
     final from = _start;
     if (from == null) return;
     setState(() => _focusedFloor = from.floor);
     _map.centerOn(from.id, zoom: _routeZoom);
+  }
+
+  /// Step mode on step [index]: the map shows that step's floor and glides
+  /// to where it happens.
+  void _showStep(int index) {
+    final steps = _steps;
+    if (steps.isEmpty) return;
+    final step = steps[index.clamp(0, steps.length - 1)];
+    setState(() {
+      _step = index.clamp(0, steps.length - 1);
+      _focusedFloor = step.floor;
+    });
+    // Heading-up: the way this step walks points up the screen, so after a
+    // turn the new hallway is straight ahead again.
+    _map.centerOn(step.focusId, zoom: _routeZoom, heading: step.heading);
+  }
+
+  /// Leaves step mode; the route stays on the map and the map turns back to
+  /// its usual angle.
+  void _endSteps({bool arrived = false}) {
+    final steps = _steps;
+    final at = _step;
+    setState(() => _step = null);
+    if (at != null && at < steps.length) {
+      _map.centerOn(steps[at].focusId, upright: true);
+    } else {
+      _map.resetRotation();
+    }
+    if (arrived) {
+      _say('You have arrived at ${_destination?.name ?? 'your destination'}.');
+    }
+  }
+
+  /// Every step in a list; tapping one shows it in step mode.
+  Future<void> _showAllSteps() async {
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (_) => _StepsSheet(
+        steps: _steps,
+        destination: _destination?.name ?? '',
+        current: _step,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    _showStep(picked);
   }
 
   List<MapNode> get _route => [
@@ -408,6 +513,12 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
       start: _start,
       destination: _destination,
       routeIds: _routeIds,
+      // In step mode, the "you are here" arrow walks from step to step.
+      walkerId: switch (_step) {
+        final i? when _routeIds.isNotEmpty && i < _steps.length =>
+          _steps[i].focusId,
+        _ => null,
+      },
       closedIds: widget.closedIds,
       floors: _floors,
       onFloorChanged: _showFloor,
@@ -431,6 +542,38 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
           ? null
           : _clearRoute,
     );
+    final steps = _routeIds.isEmpty ? const <RouteStep>[] : _steps;
+    final step = _step;
+    // While walking step by step, the step takes the fields' place; the
+    // route as a whole adds a directions bar above them.
+    final Widget below;
+    if (step != null && steps.isNotEmpty) {
+      below = _StepCard(
+        steps: steps,
+        index: step,
+        onBack: step == 0 ? null : () => _showStep(step - 1),
+        onNext: step == steps.length - 1
+            ? () => _endSteps(arrived: true)
+            : () => _showStep(step + 1),
+        onAllSteps: _showAllSteps,
+        onExit: _endSteps,
+      );
+    } else if (steps.isNotEmpty) {
+      below = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _DirectionsBar(
+            steps: steps,
+            onStart: () => _showStep(0),
+            onAllSteps: _showAllSteps,
+          ),
+          const SizedBox(height: 10),
+          panel,
+        ],
+      );
+    } else {
+      below = panel;
+    }
     const subtitle = Padding(
       padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: Text(
@@ -477,7 +620,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
                     subtitle,
                     SizedBox(height: 272, child: map),
                     const SizedBox(height: 14),
-                    panel,
+                    below,
                   ],
                 ),
               );
@@ -488,7 +631,7 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
                 subtitle,
                 Expanded(child: map),
                 const SizedBox(height: 14),
-                panel,
+                below,
               ],
             );
           },
@@ -508,6 +651,7 @@ class _MapCard extends StatelessWidget {
   final MapNode? start;
   final MapNode? destination;
   final List<String> routeIds;
+  final String? walkerId;
   final Set<String> closedIds;
   final List<int> floors;
   final ValueChanged<int?> onFloorChanged;
@@ -527,6 +671,7 @@ class _MapCard extends StatelessWidget {
     required this.start,
     required this.destination,
     required this.routeIds,
+    required this.walkerId,
     required this.closedIds,
     required this.floors,
     required this.onFloorChanged,
@@ -560,6 +705,7 @@ class _MapCard extends StatelessWidget {
                 closedIds: closedIds,
                 originId: start?.id,
                 destinationId: destination?.id,
+                walkerId: walkerId,
                 onNodeTap: onNodeTap,
               ),
             ),
@@ -753,6 +899,449 @@ class _FloorPicker extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/* ----------------------------------------------------------- directions */
+
+IconData _stepIcon(StepKind kind) => switch (kind) {
+  StepKind.start => Icons.trip_origin_rounded,
+  StepKind.straight => Icons.straight_rounded,
+  StepKind.left => Icons.turn_left_rounded,
+  StepKind.right => Icons.turn_right_rounded,
+  StepKind.up => Icons.arrow_upward_rounded,
+  StepKind.down => Icons.arrow_downward_rounded,
+  StepKind.arrive => Icons.flag_rounded,
+};
+
+/// Above the fields while a route is on show: how many steps it takes, the
+/// whole list, and START for step mode.
+class _DirectionsBar extends StatelessWidget {
+  final List<RouteStep> steps;
+  final VoidCallback onStart;
+  final VoidCallback onAllSteps;
+
+  const _DirectionsBar({
+    required this.steps,
+    required this.onStart,
+    required this.onAllSteps,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final floors = {for (final s in steps) s.floor}.length;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: _Palette.border),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: _Palette.iconBg,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.directions_walk_rounded,
+                color: _Palette.blue,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Directions',
+                    style: TextStyle(
+                      color: _Palette.title,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    '${steps.length} steps'
+                    '${floors > 1 ? ' · $floors floors' : ''}',
+                    style: const TextStyle(color: _Palette.muted, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+            TextButton(
+              onPressed: onAllSteps,
+              style: TextButton.styleFrom(
+                foregroundColor: _Palette.blue,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                minimumSize: const Size(0, 36),
+              ),
+              child: const Text(
+                'ALL STEPS',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+              ),
+            ),
+            const SizedBox(width: 4),
+            ElevatedButton.icon(
+              onPressed: onStart,
+              icon: const Icon(Icons.navigation_rounded, size: 16),
+              label: const Text(
+                'START',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _Palette.blue,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                minimumSize: const Size(0, 36),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Step mode: one instruction at a time, in the fields' place, with BACK
+/// and NEXT. The map follows along to where each step happens.
+class _StepCard extends StatelessWidget {
+  final List<RouteStep> steps;
+  final int index;
+
+  /// Null on the first step.
+  final VoidCallback? onBack;
+  final VoidCallback onNext;
+  final VoidCallback onAllSteps;
+  final VoidCallback onExit;
+
+  const _StepCard({
+    required this.steps,
+    required this.index,
+    required this.onBack,
+    required this.onNext,
+    required this.onAllSteps,
+    required this.onExit,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final step = steps[index];
+    final last = index == steps.length - 1;
+
+    return Material(
+      color: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(22),
+          topRight: Radius.circular(22),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(
+                  'STEP ${index + 1} OF ${steps.length}',
+                  style: const TextStyle(
+                    color: _Palette.muted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '· ${floorName(step.floor)}',
+                  style: const TextStyle(color: _Palette.muted, fontSize: 11),
+                ),
+                const Spacer(),
+                IconButton(
+                  onPressed: onAllSteps,
+                  tooltip: 'All steps',
+                  icon: const Icon(
+                    Icons.format_list_numbered_rounded,
+                    color: _Palette.chevron,
+                  ),
+                ),
+                IconButton(
+                  onPressed: onExit,
+                  tooltip: 'Exit step-by-step',
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: _Palette.chevron,
+                  ),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: LinearProgressIndicator(
+                  value: (index + 1) / steps.length,
+                  minHeight: 3,
+                  color: _Palette.blue,
+                  backgroundColor: _Palette.iconBg,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: const BoxDecoration(
+                      color: _Palette.blue,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      _stepIcon(step.kind),
+                      color: Colors.white,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          step.text,
+                          style: const TextStyle(
+                            color: _Palette.title,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: SizedBox(
+                height: 45,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: onBack,
+                        icon: const Icon(Icons.chevron_left_rounded, size: 20),
+                        label: const Text(
+                          'BACK',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _Palette.blue,
+                          side: BorderSide(
+                            color: onBack == null
+                                ? _Palette.border
+                                : _Palette.blue,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: onNext,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _Palette.blue,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              last ? 'DONE' : 'NEXT',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              last
+                                  ? Icons.check_rounded
+                                  : Icons.chevron_right_rounded,
+                              size: 20,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Every step of the route, numbered; tapping one shows it in step mode.
+class _StepsSheet extends StatelessWidget {
+  final List<RouteStep> steps;
+  final String destination;
+
+  /// The step on show in step mode, highlighted; null outside step mode.
+  final int? current;
+
+  const _StepsSheet({
+    required this.steps,
+    required this.destination,
+    required this.current,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.75,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Text(
+              destination.isEmpty ? 'Directions' : 'Directions to $destination',
+              style: const TextStyle(
+                color: _Palette.title,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              'Tap a step to follow the route from there.',
+              style: TextStyle(color: _Palette.muted, fontSize: 11),
+            ),
+          ),
+          Flexible(
+            child: ListView.builder(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 24),
+              itemCount: steps.length,
+              itemBuilder: (context, i) {
+                final step = steps[i];
+                final on = i == current;
+                // A floor heading where the walk reaches a new floor.
+                final newFloor = i == 0 || steps[i - 1].floor != step.floor;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (newFloor)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 10, 8, 4),
+                        child: Text(
+                          floorName(step.floor).toUpperCase(),
+                          style: const TextStyle(
+                            color: _Palette.muted,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                      ),
+                    Material(
+                      color: on ? _Palette.iconBg : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                      child: InkWell(
+                        onTap: () => Navigator.pop(context, i),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: 30,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                  color: on ? _Palette.blue : _Palette.iconBg,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  _stepIcon(step.kind),
+                                  color: on ? Colors.white : _Palette.blue,
+                                  size: 17,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(
+                                    '${i + 1}. ${step.text}',
+                                    style: TextStyle(
+                                      color: _Palette.title,
+                                      fontSize: 13,
+                                      height: 1.35,
+                                      fontWeight: on
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

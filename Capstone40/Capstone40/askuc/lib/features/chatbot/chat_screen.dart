@@ -2,10 +2,11 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
 import '../../services/askuc_assistant.dart';
+import '../../services/auth_service.dart';
 import '../../services/campus_places.dart';
 import '../../widgets/tilted_campus_map.dart' show floorName;
 import '../navigation/route_request.dart';
@@ -465,8 +466,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
     final text = question.trim();
     try {
+      final userType = await AuthService.currentUserType();
       await FirebaseFirestore.instance.collection('chatbotQueries').add({
         'userId': user.uid,
+        // A guest has no profile, so Inquiry Monitoring labels them by this.
+        'guest': user.isAnonymous,
+        'userType': ?userType?.key,
         'question': text.length > 500 ? text.substring(0, 500) : text,
         'language': _recognizeLanguage(question),
         'intent': _recognizeIntent(question),

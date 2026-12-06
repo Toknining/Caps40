@@ -1,5 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../services/auth_service.dart';
 import 'profile_image_picker.dart';
@@ -121,9 +121,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const SizedBox(height: 10),
 
                     _profileItem(
+                      icon: Icons.school_outlined,
+                      title: 'Student Type',
+                      value: (profile['userType'] ?? '').isNotEmpty
+                          ? profile['userType']!
+                          : 'Not set',
+                    ),
+
+                    const SizedBox(height: 10),
+
+                    _profileItem(
                       icon: Icons.badge_outlined,
                       title: 'Student ID',
-                      value: profile['studentId'] ?? 'N/A',
+                      value: profile['studentId'] == 'N/A'
+                          ? 'No student ID yet'
+                          : profile['studentId'] ?? 'No student ID yet',
                     ),
 
                     const SizedBox(height: 10),

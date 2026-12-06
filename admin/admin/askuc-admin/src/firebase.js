@@ -84,6 +84,43 @@ export function subscribeToStudentCount(callback, onError) {
   return onSnapshot(q, (snapshot) => callback(snapshot.size), onError);
 }
 
+// Every account (students and admins), as { total, students, admins }.
+export function subscribeToUserCount(callback, onError) {
+  return onSnapshot(
+    collection(db, 'students'),
+    (snapshot) => {
+      const admins = snapshot.docs.filter((docSnap) => docSnap.data().role === 'admin').length;
+      callback({
+        total: snapshot.size,
+        students: snapshot.size - admins,
+        admins,
+      });
+    },
+    onError,
+  );
+}
+
+// How many times someone used the app with "Continue as Guest" (one
+// document per guest visit; guests have no account).
+export function subscribeToGuestCount(callback, onError) {
+  return onSnapshot(
+    collection(db, 'guests'),
+    (snapshot) => callback(snapshot.size),
+    onError,
+  );
+}
+
+// What students chose as their type when registering in the app (the
+// profile's userType).
+export const userTypeLabels = {
+  continuing: 'Continuing student',
+  new: 'New student',
+  transferee: 'Transferee',
+  shiftee: 'Shiftee',
+  cross_enrollee: 'Cross-enrollee',
+  guest: 'Guest / visitor',
+};
+
 export async function getStudents() {
   const usersRef = collection(db, 'students');
   const q = query(usersRef, orderBy('createdAt', 'desc'));
@@ -692,6 +729,38 @@ export async function savePlaceName(place, name) {
 // Back to the name in the app's campus_graph.json.
 export async function resetPlaceName(place) {
   await deleteDoc(doc(db, 'placeNames', place.id));
+}
+
+// Rooms and offices an admin removed from the app's map because they don't
+// exist, as { placeId: { name, removedAt } }. The app hides them on the map,
+// in the place lists and from the chatbot; routes still pass through the
+// spot, so directions to other places keep working.
+export function subscribeToHiddenPlaces(callback, onError) {
+  return onSnapshot(
+    collection(db, 'hiddenPlaces'),
+    (snapshot) => {
+      callback(
+        Object.fromEntries(
+          snapshot.docs.map((docSnap) => [docSnap.id, docSnap.data()]),
+        ),
+      );
+    },
+    onError,
+  );
+}
+
+// `shownName` is the name students saw, kept so the admin knows what was
+// removed.
+export async function hidePlace(place, shownName) {
+  await setDoc(doc(db, 'hiddenPlaces', place.id), {
+    name: (shownName || place.name).slice(0, 120),
+    removedAt: serverTimestamp(),
+  });
+}
+
+// Puts a removed place back on the map.
+export async function restorePlace(place) {
+  await deleteDoc(doc(db, 'hiddenPlaces', place.id));
 }
 
 // How many pictures one place can have.

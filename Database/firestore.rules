@@ -20,6 +20,11 @@ service cloud.firestore {
         && get(profilePath(request.auth.uid)).data.role == 'admin';
     }
 
+    // Signed in with "Continue as Guest" (Firebase anonymous sign-in).
+    function isGuest() {
+      return signedIn() && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
     // Student and admin profiles, keyed by Firebase Auth UID.
     match /students/{userId} {
       allow get: if isOwner(userId) || isAdmin();
@@ -53,7 +58,11 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
       ) || (
         isOwner(userId)
+        && !isGuest()
         && !exists(/databases/$(database)/documents/removedStudents/$(userId))
+        && request.resource.data.get('userType', 'continuing') in [
+          'continuing', 'new', 'transferee', 'shiftee', 'cross_enrollee', 'guest'
+        ]
         && (request.resource.data.get('role', 'student') == 'student'
           || (request.resource.data.role == 'admin'
             && !exists(/databases/$(database)/documents/config/adminSetup)))
@@ -62,6 +71,7 @@ service cloud.firestore {
       // Students may only change their photo and which announcements they've read.
       allow update: if isAdmin()
         || (isOwner(userId)
+          && !isGuest()
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['photoUrl', 'readAnnouncementIds', 'updatedAt']));
 
@@ -185,6 +195,22 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Rooms and offices an admin removed from the map because they don't
+    // exist (Place Information panel), keyed by the place's node id in
+    // campus_graph.json. The app and the chatbot hide them; deleting the
+    // document restores the place.
+    match /hiddenPlaces/{nodeId} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['name', 'removedAt'])
+        && request.resource.data.keys().hasAll(['name', 'removedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.removedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
     // Students deleted in the admin panel. Their Firebase login still exists,
     // so this blocks it from recreating a profile.
     // Pictures an admin uploaded for places on the map, as shrunken JPEG
@@ -201,6 +227,17 @@ service cloud.firestore {
         && request.resource.data.image.size() <= 700000
         && request.resource.data.updatedAt == request.time;
       allow delete: if isAdmin();
+    }
+
+    // One document per "Continue as Guest" visit, counted on the admin
+    // dashboard. Guests have no student profile.
+    match /guests/{userId} {
+      allow create: if isOwner(userId)
+        && isGuest()
+        && request.resource.data.keys().hasOnly(['createdAt'])
+        && request.resource.data.createdAt == request.time;
+      allow read, delete: if isAdmin();
+      allow update: if false;
     }
 
     match /removedStudents/{userId} {

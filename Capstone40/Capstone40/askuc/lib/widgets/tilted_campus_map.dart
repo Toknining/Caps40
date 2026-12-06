@@ -5,7 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
@@ -69,6 +69,18 @@ class MapNode {
     x: x,
     y: y,
     kind: kind,
+  );
+
+  /// This place as a plain corridor point: not drawn, listed or tappable,
+  /// but routes still pass through it.
+  MapNode asCorridor() => MapNode(
+    id: id,
+    name: name,
+    building: building,
+    floor: floor,
+    x: x,
+    y: y,
+    kind: 'hall',
   );
 }
 
@@ -294,6 +306,20 @@ class CampusGraph {
     );
   }
 
+  /// This graph with the places in [ids] turned into corridor points, as an
+  /// admin removed them on the Place Information panel because they don't
+  /// exist. The same graph when there are none.
+  CampusGraph withHidden(Set<String> ids) {
+    if (!nodes.any((n) => n.kind != 'hall' && ids.contains(n.id))) return this;
+    return CampusGraph(
+      nodes: [
+        for (final n in nodes)
+          if (n.kind != 'hall' && ids.contains(n.id)) n.asCorridor() else n,
+      ],
+      edges: edges,
+    );
+  }
+
   /// Lines every floor up with the others, so stacked floors match,
   /// switching floors keeps the same spot, and walks compare fairly across
   /// floors, even when the plan images were drawn at different sizes.
@@ -467,8 +493,17 @@ class CampusMapController {
   /// Glides so [nodeId] sits in the middle of the map. [zoom] is in screen
   /// pixels per plan pixel; it stays between the whole-map view and the
   /// closest zoom. Leave it out to keep the current zoom.
-  void centerOn(String nodeId, {double? zoom}) =>
-      _state?._centerOn(nodeId, zoom);
+  ///
+  /// [heading], an angle on the floor plan in radians (atan2 of a walking
+  /// direction), also turns the map so that direction points up the screen,
+  /// like a sat-nav in heading-up mode.
+  /// [upright] instead turns the map back to its starting angle.
+  void centerOn(
+    String nodeId, {
+    double? zoom,
+    double? heading,
+    bool upright = false,
+  }) => _state?._centerOn(nodeId, zoom, heading, upright);
 
   /// Glides back out to the whole map.
   void showAll() => _state?._showAll();
@@ -481,6 +516,10 @@ class CampusMapController {
 
   /// Current turn of the floors, in radians.
   double get rotation => _state?._view?.azimuth ?? 0;
+
+  /// Where the walker's arrow is drawn, measured from the map's top-left
+  /// corner; null when there's none on show.
+  Offset? get walkerPosition => _state?._walkerOnScreen();
 
   /// Where [nodeId] is drawn, measured from the map's top-left corner.
   Offset? positionOf(String nodeId) => _state?._positionOf(nodeId);
@@ -500,6 +539,13 @@ class TiltedCampusMap extends StatefulWidget {
 
   final String? originId;
   final String? destinationId;
+
+  /// A node on the route where the walker is, drawn as a navigation arrow
+  /// pointing along the route, like Google Maps. When it changes to a later
+  /// (or earlier) node on the same floor while the map is gliding there, the
+  /// arrow walks along the route line and the map follows it. null shows no
+  /// arrow.
+  final String? walkerId;
 
   /// The one floor to show. null shows every floor stacked, with the route
   /// running through them.
@@ -530,6 +576,7 @@ class TiltedCampusMap extends StatefulWidget {
     this.closedIds = const {},
     this.originId,
     this.destinationId,
+    this.walkerId,
     this.focusedFloor,
     this.squash = 0.577,
     this.rotation = -math.pi / 4,
@@ -550,6 +597,22 @@ class _View {
   final double zoom;
   final double azimuth;
   const _View(this.camera, this.zoom, this.azimuth);
+}
+
+/// One straight piece of the drawn route, from [a] to [b] on the plan.
+/// [along] is how far along the whole route it starts.
+class _Leg {
+  final Offset a;
+  final Offset b;
+  final int fromFloor;
+  final int toFloor;
+  final double along;
+  final double length;
+  _Leg(this.a, this.b, this.fromFloor, this.toFloor, this.along)
+    : length = (b - a).distance;
+
+  /// Up or down the stairs or a lift, between floors.
+  bool get hop => fromFloor != toFloor;
 }
 
 class _TiltedCampusMapState extends State<TiltedCampusMap>
@@ -609,12 +672,139 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
   /// a straight line can skip left out.
   List<String> _line = const [];
 
+  /// [_line] as straight legs, for walking the arrow along it.
+  List<_Leg> _legsCache = const [];
+  List<String>? _legsLine;
+  CampusGraph? _legsGraph;
+
+  /// Where the walker's arrow is, as a distance along [_legs]; null hides it.
+  double? _walk;
+
+  /// The walk under way while the map glides: from and to, along [_legs].
+  double? _walkFrom;
+  double? _walkTo;
+
   @override
   void initState() {
     super.initState();
     widget.controller?._state = this;
     _line = widget.routeIds;
+    _walk = _walkerAlong();
     _loadWalls();
+  }
+
+  List<_Leg> get _legs {
+    if (!identical(_legsLine, _line) || !identical(_legsGraph, widget.graph)) {
+      _legsLine = _line;
+      _legsGraph = widget.graph;
+      final nodes = [for (final id in _line) ?widget.graph.byId(id)];
+      final legs = <_Leg>[];
+      var along = 0.0;
+      for (var i = 0; i + 1 < nodes.length; i++) {
+        final a = nodes[i], b = nodes[i + 1];
+        final leg = _Leg(
+          Offset(a.x, a.y),
+          Offset(b.x, b.y),
+          a.floor,
+          b.floor,
+          along,
+        );
+        legs.add(leg);
+        along += leg.length;
+      }
+      _legsCache = legs;
+    }
+    return _legsCache;
+  }
+
+  /// How far along [_legs] [TiltedCampusMap.walkerId] is. The drawn line
+  /// skips some corridor points, so the node is matched to the leg that
+  /// spans it in walking order, then put on that leg's nearest point.
+  double? _walkerAlong() {
+    final id = widget.walkerId;
+    if (id == null) return null;
+    final node = widget.graph.byId(id);
+    final route = widget.routeIds;
+    final at = route.indexOf(id);
+    final legs = _legs;
+    if (node == null || at < 0 || legs.isEmpty) return null;
+
+    // Where each line point sits in the route; the line keeps route order.
+    final lineAt = <int>[];
+    var r = 0;
+    for (final lineId in _line) {
+      while (r < route.length && route[r] != lineId) {
+        r++;
+      }
+      lineAt.add(r);
+    }
+    var k = 0;
+    while (k < legs.length - 1 && lineAt[k + 1] < at) {
+      k++;
+    }
+    // Arriving off the stairs: start on the new floor's first leg.
+    if (legs[k].hop && k + 1 < legs.length) k++;
+    final leg = legs[k];
+    final ab = leg.b - leg.a;
+    final len2 = ab.dx * ab.dx + ab.dy * ab.dy;
+    final t = len2 == 0
+        ? 0.0
+        : (((Offset(node.x, node.y) - leg.a).dx * ab.dx +
+                      (Offset(node.x, node.y) - leg.a).dy * ab.dy) /
+                  len2)
+              .clamp(0.0, 1.0);
+    return leg.along + leg.length * t;
+  }
+
+  /// The leg the walker is on at [along]. At a corner it's still the leg it
+  /// came in on, so the arrow points the way it was walking; at the very
+  /// start, or just off the stairs, the leg it sets out on.
+  _Leg? _legAt(double along) {
+    final legs = _legs;
+    if (legs.isEmpty) return null;
+    var k = 0;
+    while (k < legs.length - 1 &&
+        (along > legs[k].along + legs[k].length + 1e-6 ||
+            (legs[k].hop && along >= legs[k].along + legs[k].length - 1e-6))) {
+      k++;
+    }
+    return legs[k];
+  }
+
+  /// The walker's spot on the plan at [along], and its floor.
+  (Offset, int)? _walkerPoint(double along) {
+    final leg = _legAt(along);
+    if (leg == null) return null;
+    final t = leg.length == 0
+        ? 0.0
+        : ((along - leg.along) / leg.length).clamp(0.0, 1.0);
+    return (Offset.lerp(leg.a, leg.b, t)!, t < 1 ? leg.fromFloor : leg.toFloor);
+  }
+
+  /// Ends a walk under way: the arrow jumps to where it was going.
+  void _finishWalk() {
+    if (_walkTo != null) _walk = _walkTo;
+    _walkFrom = _walkTo = null;
+  }
+
+  /// [TiltedCampusMap.walkerId] or the route changed: walk the arrow there
+  /// along the line if the map is gliding there on the same floor, or put
+  /// it there straight away.
+  void _moveWalker() {
+    final from = _walk;
+    final to = _walkerAlong();
+    _walkFrom = _walkTo = null;
+    if (from == null || to == null || !_glide.isAnimating) {
+      _walk = to;
+      return;
+    }
+    final a = _walkerPoint(from), b = _walkerPoint(to);
+    if (a == null || b == null || a.$2 != b.$2) {
+      _walk = to;
+      return;
+    }
+    _walkFrom = from;
+    _walkTo = to;
   }
 
   Future<void> _loadWalls() async {
@@ -628,6 +818,9 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
     setState(() {
       _walls = found;
       _line = _tidy();
+      // The line moved under the arrow: put it back on, at its destination.
+      _finishWalk();
+      _walk = _walkerAlong();
     });
   }
 
@@ -667,6 +860,12 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
         old.graph != widget.graph ||
         old.plans != widget.plans) {
       _line = _tidy();
+      // A different route: no walking across from the old one.
+      _finishWalk();
+      _walk = null;
+    }
+    if (old.walkerId != widget.walkerId || _walk == null) {
+      _moveWalker();
     }
     if (old.plans != widget.plans ||
         old.graph != widget.graph ||
@@ -842,6 +1041,7 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
   void _stopMotion() {
     _glide.stop();
     _fling.stop();
+    _finishWalk();
   }
 
   void _glideToView(_View target) {
@@ -850,6 +1050,12 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
     _glideFrom = _view;
     _glideWanted = target;
     _glideTo = _clamp(target);
+    // Bigger turns take longer, so a quarter or half turn swings round
+    // calmly instead of whipping: 650 ms for a pan, up to 1.1 s for a U-turn.
+    final turn = _turn(_glideFrom!.azimuth, _glideTo!.azimuth).abs();
+    _glide.duration = Duration(
+      milliseconds: 650 + (450 * turn / math.pi).round(),
+    );
     _glide.forward(from: 0);
   }
 
@@ -859,11 +1065,38 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
     final t = Curves.easeInOutCubic.transform(_glide.value);
     final logZoom =
         math.log(a.zoom) + (math.log(b.zoom) - math.log(a.zoom)) * t;
+    final azimuth = a.azimuth + _turn(a.azimuth, b.azimuth) * t;
+    // Glide the spot in the middle of the floor on show, not the camera
+    // point (which is on the top floor's plan): the floor then turns around
+    // the middle of the screen, without the view swinging out and back.
+    final lift = _lift(widget.focusedFloor ?? _topFloor);
+    final pivotA = a.camera - _untilt(lift, a.azimuth);
+    final pivotB = b.camera - _untilt(lift, b.azimuth);
+    var pivot = Offset.lerp(pivotA, pivotB, t)!;
+
+    // The arrow walking to the next step: it goes along the route line, and
+    // the map follows it instead of cutting straight across. The offsets
+    // from the arrow ease from where the glide began to where it ends.
+    final walkFrom = _walkFrom, walkTo = _walkTo;
+    if (walkFrom != null && walkTo != null) {
+      final along = walkFrom + (walkTo - walkFrom) * t;
+      _walk = along;
+      final w = _walkerPoint(along), w0 = _walkerPoint(walkFrom);
+      final w1 = _walkerPoint(walkTo);
+      if (w != null &&
+          w0 != null &&
+          w1 != null &&
+          widget.focusedFloor == w.$2) {
+        pivot = w.$1 + (pivotA - w0.$1) * (1 - t) + (pivotB - w1.$1) * t;
+      }
+      if (_glide.value >= 1) _finishWalk();
+    }
+
     setState(() {
       _view = _View(
-        Offset.lerp(a.camera, b.camera, t)!,
+        pivot + _untilt(lift, azimuth),
         math.exp(logZoom),
-        a.azimuth + _turn(a.azimuth, b.azimuth) * t,
+        azimuth,
       );
     });
   }
@@ -876,13 +1109,20 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
     setState(() => _view = _clamp(_View(camera, from.zoom, from.azimuth)));
   }
 
-  void _centerOn(String nodeId, double? zoom) {
+  void _centerOn(String nodeId, double? zoom, double? heading, bool upright) {
     final v = _view;
     final n = widget.graph.byId(nodeId);
     if (v == null || n == null) return;
+    // Turning by the azimuth adds it to a direction's angle; screen up is
+    // -pi/2, and the squash afterwards doesn't change what points straight up.
+    final azimuth = upright
+        ? widget.rotation
+        : heading == null
+        ? v.azimuth
+        : -math.pi / 2 - heading;
     // The camera point that puts this node in the middle of the map.
-    final camera = Offset(n.x, n.y) + _untilt(_lift(n.floor), v.azimuth);
-    _glideToView(_View(camera, zoom ?? v.zoom, v.azimuth));
+    final camera = Offset(n.x, n.y) + _untilt(_lift(n.floor), azimuth);
+    _glideToView(_View(camera, zoom ?? v.zoom, azimuth));
   }
 
   void _showAll() {
@@ -892,7 +1132,23 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
 
   void _resetRotation() {
     final v = _view;
-    if (v != null) _glideToView(_View(v.camera, v.zoom, widget.rotation));
+    if (v == null) return;
+    // Keep the same spot of the floor on show in the middle while it turns.
+    final lift = _lift(widget.focusedFloor ?? _topFloor);
+    final pivot = v.camera - _untilt(lift, v.azimuth);
+    _glideToView(
+      _View(pivot + _untilt(lift, widget.rotation), v.zoom, widget.rotation),
+    );
+  }
+
+  Offset? _walkerOnScreen() {
+    final v = _view, walk = _walk;
+    if (v == null || walk == null) return null;
+    final spot = _walkerPoint(walk);
+    if (spot == null) return null;
+    final focused = widget.focusedFloor;
+    if (focused != null && spot.$2 != focused) return null;
+    return _toScreen(v, spot.$1, spot.$2);
   }
 
   Offset? _positionOf(String nodeId) {
@@ -1062,6 +1318,22 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
       tags.updateAll((_, s) => s - Offset(_outlineMargin * v.zoom, 0));
     }
 
+    // The walker's arrow, on screen: where it is and which way it points.
+    ({Offset at, Offset towards})? walker;
+    final walk = _walk;
+    final leg = walk == null ? null : _legAt(walk);
+    final spot = walk == null ? null : _walkerPoint(walk);
+    if (leg != null &&
+        spot != null &&
+        !leg.hop &&
+        leg.length > 0 &&
+        (focused == null || spot.$2 == focused)) {
+      final (plan, floor) = spot;
+      final ahead = plan + (leg.b - leg.a) / leg.length * 10;
+      final at = _toScreen(v, plan, floor);
+      walker = (at: at, towards: _toScreen(v, ahead, floor) - at);
+    }
+
     return Listener(
       onPointerSignal: _onPointerSignal,
       child: GestureDetector(
@@ -1120,6 +1392,7 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
                     closedIds: widget.closedIds,
                     originId: widget.originId,
                     destinationId: widget.destinationId,
+                    walker: walker,
                     focusedFloor: focused,
                     overview: overview,
                     floorTags: tags,
@@ -1236,6 +1509,10 @@ class _OverlayPainter extends CustomPainter {
   final Set<String> closedIds;
   final String? originId;
   final String? destinationId;
+
+  /// The walker's arrow on screen, pointing [towards] a direction; null
+  /// draws none.
+  final ({Offset at, Offset towards})? walker;
   final int? focusedFloor;
 
   /// Every floor stacked: only the route and its places are drawn.
@@ -1254,6 +1531,7 @@ class _OverlayPainter extends CustomPainter {
     this.closedIds = const {},
     this.originId,
     this.destinationId,
+    this.walker,
     this.focusedFloor,
     this.overview = false,
     this.floorTags = const {},
@@ -1440,6 +1718,9 @@ class _OverlayPainter extends CustomPainter {
       _icon(m.icon, m.color).paint(canvas, topLeft);
     }
 
+    // The walker on top of everything, as in Google Maps.
+    if (walker case final w?) _drawWalker(canvas, w.at, w.towards);
+
     // The overview names each floor beside its building.
     for (final MapEntry(key: floor, value: anchor) in floorTags.entries) {
       final text = _badgeText(floorLabel(floor), _routeBlue);
@@ -1460,6 +1741,33 @@ class _OverlayPainter extends CustomPainter {
       );
       text.paint(canvas, Offset(box.left + 8, box.center.dy - text.height / 2));
     }
+  }
+
+  /// The navigation arrow at [p], its tip pointing along [towards]: a blue
+  /// arrowhead with a white rim and a soft shadow, on a pale blue halo.
+  void _drawWalker(Canvas canvas, Offset p, Offset towards) {
+    canvas.drawCircle(p, 24, Paint()..color = const Color(0x330866E8));
+    canvas.save();
+    canvas.translate(p.dx, p.dy);
+    // The arrow is drawn pointing up; turn it to face the way to walk.
+    canvas.rotate(math.atan2(towards.dy, towards.dx) + math.pi / 2);
+    final arrow = Path()
+      ..moveTo(0, -15)
+      ..lineTo(11, 11)
+      ..lineTo(0, 5)
+      ..lineTo(-11, 11)
+      ..close();
+    canvas.drawShadow(arrow, const Color(0xFF000000), 3, false);
+    canvas.drawPath(
+      arrow,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..strokeJoin = StrokeJoin.round,
+    );
+    canvas.drawPath(arrow, Paint()..color = _routeBlue);
+    canvas.restore();
   }
 
   /// Something closed (stairs, a lift or a door): a red dot with a white
@@ -1512,6 +1820,7 @@ class _OverlayPainter extends CustomPainter {
       old.closedIds != closedIds ||
       old.originId != originId ||
       old.destinationId != destinationId ||
+      old.walker != walker ||
       old.focusedFloor != focusedFloor ||
       old.overview != overview;
 }

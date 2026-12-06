@@ -1,9 +1,107 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+
+/// Who is using AskUC, chosen when registering, so the chatbot can answer
+/// enrollment questions for that kind of student. Saved in the profile's
+/// `userType` as [key].
+enum UserType {
+  continuing('continuing', 'Continuing student', studentIdRequired: true),
+  newStudent('new', 'New student (freshman)'),
+  transferee('transferee', 'Transferee'),
+  shiftee('shiftee', 'Shiftee', studentIdRequired: true),
+  crossEnrollee('cross_enrollee', 'Cross-enrollee'),
+  guest('guest', 'Guest / visitor');
+
+  const UserType(this.key, this.label, {this.studentIdRequired = false});
+
+  final String key;
+  final String label;
+
+  /// Whether this kind of student already has a UC student ID.
+  final bool studentIdRequired;
+
+  /// What the chatbot is told about this user.
+  String get description => switch (this) {
+    continuing => 'a continuing (old) UC student enrolling again',
+    newStudent => 'a new student (freshman) enrolling at UC for the first time',
+    transferee => 'a transferee coming from another school',
+    shiftee => 'a shiftee changing program within UC',
+    crossEnrollee =>
+      'a cross-enrollee taking subjects at UC from another school, or at '
+          'another school from UC',
+    guest => 'a guest (a visitor, parent or applicant) who is not enrolled',
+  };
+
+  static UserType? fromKey(Object? key) {
+    for (final type in values) {
+      if (type.key == key) return type;
+    }
+    return null;
+  }
+}
 
 class AuthService {
   static const String studentsCollection = 'students';
+
+  /// Whether the app is being used as a guest, without an account
+  /// (Firebase anonymous sign-in).
+  static bool get isGuest =>
+      FirebaseAuth.instance.currentUser?.isAnonymous ?? false;
+
+  /// Signs in as a guest, without an account, and records the visit for the
+  /// admin dashboard. A guest already signed in on this device stays the
+  /// same guest.
+  static Future<void> continueAsGuest() async {
+    if (kIsWeb) {
+      await FirebaseAuth.instance.setPersistence(Persistence.NONE);
+    }
+
+    if (isGuest) {
+      return;
+    }
+
+    final credential = await FirebaseAuth.instance.signInAnonymously();
+    final uid = credential.user?.uid;
+    if (uid == null) {
+      return;
+    }
+
+    try {
+      await FirebaseFirestore.instance.collection('guests').doc(uid).set({
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } catch (error) {
+      // Only the dashboard's guest count misses this visit.
+      debugPrint('Could not record the guest visit: $error');
+    }
+  }
+
+  static String? _typeUid;
+  static UserType? _type;
+
+  /// The signed-in user's [UserType]: [UserType.guest] for a guest, the type
+  /// chosen at registration for an account, or null when the account has
+  /// none (registered before user types existed) or nobody is signed in.
+  static Future<UserType?> currentUserType() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return null;
+    if (user.isAnonymous) return UserType.guest;
+    if (_typeUid == user.uid) return _type;
+
+    try {
+      final profile = await FirebaseFirestore.instance
+          .collection(studentsCollection)
+          .doc(user.uid)
+          .get();
+      _type = UserType.fromKey(profile.data()?['userType']);
+      _typeUid = user.uid;
+    } catch (error) {
+      debugPrint('Could not load the user type: $error');
+      return null;
+    }
+    return _type;
+  }
 
   static String normalizeLoginIdentifier(String value) {
     final trimmed = value.trim();
@@ -107,6 +205,7 @@ class AuthService {
     required String lastName,
     required String studentId,
     required String email,
+    UserType? userType,
     String? photoUrl,
   }) {
     final now = DateTime.now();
@@ -117,6 +216,7 @@ class AuthService {
       'studentId': studentId.trim(),
       'email': email.trim().toLowerCase(),
       'photoUrl': (photoUrl ?? '').trim(),
+      if (userType != null) 'userType': userType.key,
       'role': 'student',
       'createdAt': now,
       'updatedAt': now,
@@ -134,6 +234,7 @@ class AuthService {
     required String studentId,
     required String email,
     required String password,
+    required UserType userType,
   }) async {
     final trimmedEmail = email.trim().toLowerCase();
 
@@ -157,12 +258,15 @@ class AuthService {
       lastName: lastName,
       studentId: studentId,
       email: trimmedEmail,
+      userType: userType,
     );
 
     await FirebaseFirestore.instance
         .collection(studentsCollection)
         .doc(uid)
         .set(studentData, SetOptions(merge: true));
+    _typeUid = uid;
+    _type = userType;
 
     return userCredential;
   }
@@ -176,6 +280,18 @@ class AuthService {
         'studentId': 'N/A',
         'email': 'Not signed in',
         'photoUrl': '',
+        'userType': '',
+      };
+    }
+
+    if (user.isAnonymous) {
+      return {
+        'firstName': 'Guest',
+        'lastName': '',
+        'studentId': 'N/A',
+        'email': 'Using AskUC without an account',
+        'photoUrl': '',
+        'userType': UserType.guest.label,
       };
     }
 
@@ -191,6 +307,7 @@ class AuthService {
       final studentId = (data['studentId'] ?? '').toString().trim();
       final email = (data['email'] ?? user.email ?? '').toString().trim();
       final photoUrl = (data['photoUrl'] ?? '').toString().trim();
+      final userType = UserType.fromKey(data['userType'])?.label ?? '';
 
       if (doc.exists) {
         return {
@@ -199,6 +316,7 @@ class AuthService {
           'studentId': studentId.isNotEmpty ? studentId : 'N/A',
           'email': email.isNotEmpty ? email : 'Not available',
           'photoUrl': photoUrl,
+          'userType': userType,
         };
       }
 
@@ -222,6 +340,7 @@ class AuthService {
           'studentId': matchedStudentId.isNotEmpty ? matchedStudentId : 'N/A',
           'email': matchedEmail.isNotEmpty ? matchedEmail : 'Not available',
           'photoUrl': matchedPhotoUrl,
+          'userType': UserType.fromKey(record['userType'])?.label ?? '',
         };
       }
 

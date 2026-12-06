@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 typedef AnnouncementSelected =
     void Function(
@@ -103,6 +103,16 @@ class AnnouncementStore {
       return;
     }
 
+    // A guest has no profile to keep read announcements in; they're only
+    // remembered while the app is open.
+    if (user.isAnonymous) {
+      await _profileSubscription?.cancel();
+      _profileSubscription = null;
+      _activeUserId = user.uid;
+      _setReadIds(const <String>[]);
+      return;
+    }
+
     if (_initializingUserId == user.uid && _initialization != null) {
       await _initialization;
       return;
@@ -162,7 +172,7 @@ class AnnouncementStore {
     }
 
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
+    if (user == null || user.isAnonymous) {
       _setReadIds(<String>{...readIdsNotifier.value, id});
       return;
     }
@@ -194,7 +204,7 @@ class AnnouncementStore {
     }
 
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
+    if (user == null || user.isAnonymous) {
       _setReadIds(<String>{...readIdsNotifier.value, ...validIds});
       return;
     }
@@ -209,7 +219,7 @@ class AnnouncementStore {
 
   static Future<void> clearReadIds() async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user != null) {
+    if (user != null && !user.isAnonymous) {
       await FirebaseFirestore.instance
           .collection('students')
           .doc(user.uid)

@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The FAQs admins add in the admin panel's Chatbot Knowledge Base, listed
 /// as questions. Tapping a question shows or hides its answer.

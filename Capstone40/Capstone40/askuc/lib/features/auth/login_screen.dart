@@ -1,5 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
 import '../../services/auth_service.dart';
@@ -86,6 +86,54 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Login error: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
+  }
+
+  /// Opens the app without an account, for visitors, parents, applicants
+  /// and new students who don't have a student ID yet.
+  Future<void> _continueAsGuest() async {
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    try {
+      await AuthService.continueAsGuest();
+
+      if (!mounted) return;
+
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        AppRoutes.main,
+        (route) => false,
+      );
+    } on FirebaseAuthException catch (e) {
+      String message = 'Could not continue as a guest. Please try again.';
+
+      if (e.code == 'operation-not-allowed' ||
+          e.code == 'admin-restricted-operation') {
+        message =
+            'Guest access is disabled in Firebase. Enable Anonymous in Firebase Console > Authentication > Sign-in method.';
+      } else if (e.code == 'network-request-failed') {
+        message = 'No internet connection. Check your Wi-Fi or mobile data and try again.';
+      }
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Guest login error: $e')),
         );
       }
     } finally {
@@ -444,6 +492,67 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                       ],
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 22),
+
+                // ==================================================
+                // CONTINUE AS GUEST
+                // ==================================================
+                Row(
+                  children: [
+                    const Expanded(child: Divider(color: Color(0xFFDDE7EC))),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Text(
+                        'or',
+                        style: TextStyle(
+                          color: Colors.blueGrey.shade300,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                    const Expanded(child: Divider(color: Color(0xFFDDE7EC))),
+                  ],
+                ),
+
+                const SizedBox(height: 14),
+
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: OutlinedButton.icon(
+                    onPressed: _isSubmitting ? null : _continueAsGuest,
+                    icon: const Icon(Icons.person_search_outlined, size: 18),
+                    label: const Text(
+                      'CONTINUE AS GUEST',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF0866E8),
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: Color(0xFFD1E0E7)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 8),
+
+                const Center(
+                  child: Text(
+                    'For visitors, parents and new students without a student ID',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Color(0xFF8A969E),
+                      fontSize: 10,
                     ),
                   ),
                 ),

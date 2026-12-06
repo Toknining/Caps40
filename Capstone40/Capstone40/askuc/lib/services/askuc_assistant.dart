@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_ai/firebase_ai.dart';
 import 'package:flutter/foundation.dart';
 
+import 'auth_service.dart';
 import 'campus_places.dart';
 
 /// AI Response Generation for the AskUC chatbot.
@@ -93,12 +94,33 @@ Rules:
 - Only answer questions about the university and campus life: locations, offices, facilities, announcements, school services and procedures. For anything else (homework, coding, general trivia), politely say in one sentence that you only help with campus questions.
 - Use only the AskUC information below. If the answer is not there, say you don't have that information yet and suggest asking the right office or checking Announcements. Never make up office hours, fees, phone numbers, names, dates or room locations.
 - For "where is" or "how do I get to" questions, give the building and floor from the campus places list in one or two sentences. Don't tell the student to open the map and don't ask where they are: the app asks that next and generates the route. Then add a last line exactly like "PLACE: <name>", with the place's exact name from the list. Only places in that list are on the map; if it isn't there, say so and leave out the PLACE line.
+- Enrollment depends on the student type: new student (first time at UC), transferee (coming from another school), shiftee (changing program within UC), cross-enrollee (taking subjects at UC from another school, or at another school from UC), or guest (not enrolling: a visitor, parent or applicant asking for information). When the student asks how to enroll, or about enrollment steps or requirements, and their type is not given under ABOUT THIS USER and they have not said it in this message or earlier in the conversation, don't list the steps for every type: ask in one short sentence which one they are, naming the five types. Once you know their type, give only that type's steps and requirements, in order, naming the office for each step. If the information below doesn't cover their type, say so and suggest the College Registrar. Enrollment questions that don't depend on the type (where an office is, the enrollment schedule, where to pay) are answered directly without asking.
 - Reply in the language the student uses: English, Tagalog, or Cebuano (Bisaya). Mixed languages are fine.
 - Keep replies short for a phone screen: 1 to 4 sentences, or a short list using "•". Plain text only: no Markdown, asterisks or headings.
+
+${await _aboutUser()}
 
 $_context
 
 ${await _loadPlaces()}''';
+  }
+
+  /// Who the chatbot is talking to, from the type they chose when
+  /// registering, or a guest. Accounts without a type get nothing, so the
+  /// chatbot asks.
+  static Future<String> _aboutUser() async {
+    final type = await AuthService.currentUserType();
+    return switch (type) {
+      null => 'ABOUT THIS USER: not known.',
+      UserType.guest =>
+        'ABOUT THIS USER: ${type.description}, using AskUC without an '
+            'account. For enrollment questions, ask which type they would '
+            'enroll as (new student, transferee, shiftee or cross-enrollee).',
+      _ =>
+        'ABOUT THIS USER: ${type.description}. Answer enrollment questions '
+            "for this type without asking; if they say they're a different "
+            'type, follow what they say.',
+    };
   }
 
   static Future<String> _loadFaqs() async {
