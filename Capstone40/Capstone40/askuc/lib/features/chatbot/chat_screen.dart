@@ -20,7 +20,7 @@ class ChatScreen extends StatefulWidget {
   // button calls [onNavigate] instead of opening the screen on top.
   const ChatScreen.floating({
     super.key,
-    required VoidCallback this.onClose,
+    required this.onClose,
     this.onNavigate,
   });
 

@@ -656,9 +656,7 @@ void main() {
       expect(placeInfo.of(dean)!.hours, hasLength(2));
     });
 
-    testWidgets('several uploaded pictures are swiped through', (
-      tester,
-    ) async {
+    testWidgets('several uploaded pictures are swiped through', (tester) async {
       final dean = named('CICS Dean Office');
       final first = Uint8List.fromList([1, 2, 3]);
       final second = Uint8List.fromList([4, 5, 6]);
