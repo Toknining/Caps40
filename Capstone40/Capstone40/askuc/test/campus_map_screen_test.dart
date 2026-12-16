@@ -124,7 +124,7 @@ void main() {
     testWidgets('landscape tablets place the map beside route controls', (
       tester,
     ) async {
-      await pumpScreen(tester, viewport: const Size(1100, 800));
+      await pumpScreen(tester, viewport: const Size(680, 600));
       await tester.pumpAndSettle();
 
       final map = tester.getRect(find.byType(TiltedCampusMap));

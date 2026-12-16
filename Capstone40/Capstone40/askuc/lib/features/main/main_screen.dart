@@ -402,7 +402,7 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
       alignment: Alignment.bottomRight,
 
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420, maxHeight: 600),
+        constraints: const BoxConstraints(maxWidth: 550, maxHeight: 660),
 
         child: AnimatedBuilder(
           animation: _chatWindowController,
@@ -461,61 +461,61 @@ class _AskUCBottomNavigation extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Container(
-        margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(26),
-          border: Border.all(color: const Color(0xFFE2E8EC), width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
+          margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: const Color(0xFFE2E8EC), width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.05),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _navItem(
+                  context,
+                  index: 0,
+                  icon: Icons.home_outlined,
+                  selectedIcon: Icons.home,
+                  label: 'Home',
+                ),
+              ),
+              Expanded(
+                child: _navItem(
+                  context,
+                  index: 1,
+                  icon: Icons.map_outlined,
+                  selectedIcon: Icons.map,
+                  label: 'Map',
+                ),
+              ),
+              Expanded(
+                child: _navItem(
+                  context,
+                  index: 2,
+                  icon: Icons.notifications_outlined,
+                  selectedIcon: Icons.notifications,
+                  label: 'Notifications',
+                ),
+              ),
+              Expanded(
+                child: _navItem(
+                  context,
+                  index: 3,
+                  icon: Icons.settings_outlined,
+                  selectedIcon: Icons.settings,
+                  label: 'Settings',
+                ),
+              ),
+            ],
+          ),
         ),
-        child: Row(
-          children: [
-            Expanded(
-              child: _navItem(
-                context,
-                index: 0,
-                icon: Icons.home_outlined,
-                selectedIcon: Icons.home,
-                label: 'Home',
-              ),
-            ),
-            Expanded(
-              child: _navItem(
-                context,
-                index: 1,
-                icon: Icons.map_outlined,
-                selectedIcon: Icons.map,
-                label: 'Map',
-              ),
-            ),
-            Expanded(
-              child: _navItem(
-                context,
-                index: 2,
-                icon: Icons.notifications_outlined,
-                selectedIcon: Icons.notifications,
-                label: 'Notifications',
-              ),
-            ),
-            Expanded(
-              child: _navItem(
-                context,
-                index: 3,
-                icon: Icons.settings_outlined,
-                selectedIcon: Icons.settings,
-                label: 'Settings',
-              ),
-            ),
-          ],
-        ),
-      ),
       ),
     );
   }
