@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../widgets/responsive_content.dart';
+
 typedef AnnouncementSelected =
     void Function(
       String id,
@@ -460,8 +462,10 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
           ),
         ],
       ),
-      body: SafeArea(
-        child: Padding(
+      body: ResponsiveContent(
+        maxWidth: 1200,
+        child: SafeArea(
+          child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -543,6 +547,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -725,8 +730,10 @@ class AnnouncementDetailScreen extends StatelessWidget {
         ),
         centerTitle: false,
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
+      body: ResponsiveContent(
+        maxWidth: 1000,
+        child: SafeArea(
+          child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -764,6 +771,7 @@ class AnnouncementDetailScreen extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }

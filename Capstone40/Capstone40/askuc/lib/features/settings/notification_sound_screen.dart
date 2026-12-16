@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
 import '../../services/notification_settings.dart';
+import '../../widgets/responsive_content.dart';
 
 /// Settings → Notifications and Sound: whether a new announcement alerts,
 /// and with which sound. Tapping a sound plays it.
@@ -48,10 +49,12 @@ class _NotificationSoundScreenState extends State<NotificationSoundScreen> {
           ),
         ),
       ),
-      body: ValueListenableBuilder<NotificationPrefs>(
-        valueListenable: _settings.prefs,
-        builder: (context, prefs, _) {
-          return ListView(
+      body: ResponsiveContent(
+        maxWidth: 900,
+        child: ValueListenableBuilder<NotificationPrefs>(
+          valueListenable: _settings.prefs,
+          builder: (context, prefs, _) {
+            return ListView(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
             children: [
               const Text(
@@ -134,8 +137,9 @@ class _NotificationSoundScreenState extends State<NotificationSoundScreen> {
                 ),
               ]),
             ],
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

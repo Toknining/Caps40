@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
 import '../../services/auth_service.dart';
+import '../../widgets/responsive_content.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -207,7 +208,9 @@ class _LoginScreenState extends State<LoginScreen> {
       backgroundColor: const Color(0xFFF9FAFC),
 
       body: SafeArea(
-        child: Form(
+        child: ResponsiveContent(
+          maxWidth: 480,
+          child: Form(
           key: _formKey,
 
           child: SingleChildScrollView(
@@ -561,6 +564,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ],
             ),
           ),
+        ),
         ),
       ),
     );

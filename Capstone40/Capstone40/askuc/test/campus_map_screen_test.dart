@@ -47,8 +47,9 @@ void main() {
     Future<List<Uint8List>> Function(MapNode place)? loadUploadedPhotos,
     ValueNotifier<RouteRequest?>? routeRequests,
     CampusGraph? shownGraph,
+    Size viewport = const Size(393, 852),
   }) async {
-    tester.view.physicalSize = const Size(393 * 2, 852 * 2);
+    tester.view.physicalSize = Size(viewport.width * 2, viewport.height * 2);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     final shown = <String>[];
@@ -108,6 +109,52 @@ void main() {
   }
 
   group('CampusMapScreen', () {
+    testWidgets('large screens place the map beside route controls', (
+      tester,
+    ) async {
+      await pumpScreen(tester, viewport: const Size(1440, 900));
+      await tester.pumpAndSettle();
+
+      final map = tester.getRect(find.byType(TiltedCampusMap));
+      final controls = tester.getRect(find.text('Starting Point'));
+      expect(map.right, lessThan(controls.left));
+      expect(map.height, greaterThan(400));
+    });
+
+    testWidgets('phone layout keeps the map above route controls', (
+      tester,
+    ) async {
+      await pumpScreen(tester);
+      await tester.pumpAndSettle();
+
+      final map = tester.getRect(find.byType(TiltedCampusMap));
+      final controls = tester.getRect(find.text('Starting Point'));
+      expect(map.bottom, lessThan(controls.top));
+    });
+
+    testWidgets('large-screen place picker is centered on screen', (
+      tester,
+    ) async {
+      await pumpScreen(tester, viewport: const Size(1440, 900));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find
+            .ancestor(
+              of: find.text('Select starting point'),
+              matching: find.byType(InkWell),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      final dialog = tester.getRect(find.byType(Dialog));
+      expect(dialog.center.dx, closeTo(720, 1));
+      expect(dialog.center.dy, closeTo(450, 1));
+    });
+
     test('renaming places only changes their names', () {
       final dean = named('CICS Dean Office');
       final renamed = graph.withNames({dean.id: 'CCS Dean Office'});

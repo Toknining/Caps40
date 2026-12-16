@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 
 import '../../app/routes.dart';
 import '../../services/auth_service.dart';
+import '../../widgets/responsive_content.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -133,7 +134,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
       backgroundColor: const Color(0xFFF9FAFC),
 
       body: SafeArea(
-        child: Form(
+        child: ResponsiveContent(
+          maxWidth: 560,
+          child: Form(
           key: _formKey,
 
           child: SingleChildScrollView(
@@ -521,6 +524,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ],
             ),
           ),
+        ),
         ),
       ),
     );

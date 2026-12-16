@@ -11,6 +11,7 @@ import '../navigation/map_screen.dart';
 import '../settings/settings_screen.dart';
 import '../../services/notification_settings.dart';
 import '../../widgets/askuc_bot_icon.dart';
+import '../../widgets/responsive_content.dart';
 
 typedef _SelectedAnnouncement = ({
   String id,
@@ -454,9 +455,12 @@ class _AskUCBottomNavigation extends StatelessWidget {
   Widget build(BuildContext context) {
     // The whole card sits above the phone's own back/home buttons, rather
     // than running under them.
-    return SafeArea(
-      top: false,
-      child: Container(
+    return ResponsiveContent(
+      maxWidth: 1200,
+      shrinkWrapHeight: true,
+      child: SafeArea(
+        top: false,
+        child: Container(
         margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         decoration: BoxDecoration(
@@ -511,6 +515,7 @@ class _AskUCBottomNavigation extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

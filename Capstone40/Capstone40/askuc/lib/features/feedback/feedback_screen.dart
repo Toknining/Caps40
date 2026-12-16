@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../widgets/responsive_content.dart';
+
 class FeedbackScreen extends StatefulWidget {
   const FeedbackScreen({super.key});
 
@@ -90,8 +92,10 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
           ),
         ),
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
+      body: ResponsiveContent(
+        maxWidth: 800,
+        child: SafeArea(
+          child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 25),
           child: Form(
             key: _formKey,
@@ -214,6 +218,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

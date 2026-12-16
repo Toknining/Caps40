@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../widgets/responsive_content.dart';
+
 /// The FAQs admins add in the admin panel's Chatbot Knowledge Base, listed
 /// as questions. Tapping a question shows or hides its answer.
 class FaqsScreen extends StatefulWidget {
@@ -54,8 +56,10 @@ class _FaqsScreenState extends State<FaqsScreen> {
         ),
         centerTitle: false,
       ),
-      body: SafeArea(
-        child: Padding(
+      body: ResponsiveContent(
+        maxWidth: 1100,
+        child: SafeArea(
+          child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -66,6 +70,7 @@ class _FaqsScreenState extends State<FaqsScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show Uint8List, listEquals;
 import 'package:material_ui/material_ui.dart';
 
+import '../../widgets/responsive_content.dart';
 import '../../widgets/tilted_campus_map.dart';
 import 'pathway_tree.dart';
 import 'place_info.dart';
@@ -261,21 +262,33 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
   }
 
   Future<void> _pick(_End end) async {
-    final place = await showModalBottomSheet<MapNode>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: Colors.white,
-      builder: (_) => _PlaceSheet(
-        title: end == _End.start
-            ? 'Select starting point'
-            : 'Select destination',
-        places: _places,
-        closedIds: widget.closedIds,
-        closureReasons: widget.closureReasons,
-        selected: end == _End.start ? _start : _destination,
-      ),
+    final picker = _PlaceSheet(
+      title: end == _End.start
+          ? 'Select starting point'
+          : 'Select destination',
+      places: _places,
+      closedIds: widget.closedIds,
+      closureReasons: widget.closureReasons,
+      selected: end == _End.start ? _start : _destination,
     );
+    final place = MediaQuery.sizeOf(context).width >=
+            ResponsiveContent.breakpoint
+        ? await showDialog<MapNode>(
+            context: context,
+            builder: (_) => Dialog(
+              insetPadding: const EdgeInsets.all(24),
+              backgroundColor: Colors.white,
+              clipBehavior: Clip.antiAlias,
+              child: SizedBox(width: 720, child: picker),
+            ),
+          )
+        : await showModalBottomSheet<MapNode>(
+            context: context,
+            isScrollControlled: true,
+            showDragHandle: true,
+            backgroundColor: Colors.white,
+            builder: (_) => picker,
+          );
     if (place == null || !mounted) return;
     final whyNot = _whyNot(place);
     if (whyNot != null) {
@@ -640,6 +653,40 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
         top: false, // the app bar already clears the status bar
         child: LayoutBuilder(
           builder: (context, constraints) {
+            if (constraints.maxWidth >= 900 && constraints.maxHeight >= 520) {
+              final contentWidth = math.min(constraints.maxWidth, 1600.0);
+              final panelWidth = (contentWidth * 0.3)
+                  .clamp(340.0, 460.0)
+                  .toDouble();
+              return Center(
+                child: SizedBox(
+                  width: contentWidth,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        subtitle,
+                        Expanded(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(child: map),
+                              const SizedBox(width: 20),
+                              SizedBox(
+                                width: panelWidth,
+                                child: SingleChildScrollView(child: below),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
+
             // Short screens scroll instead, with the map at a fixed height.
             if (constraints.maxHeight < 520) {
               return SingleChildScrollView(

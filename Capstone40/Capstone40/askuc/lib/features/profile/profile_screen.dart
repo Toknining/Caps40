@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/auth_service.dart';
+import '../../widgets/responsive_content.dart';
 import 'profile_image_picker.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -44,7 +45,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       ),
 
-      body: StreamBuilder<User?>(
+      body: ResponsiveContent(
+        maxWidth: 760,
+        child: StreamBuilder<User?>(
         stream: FirebaseAuth.instance.authStateChanges(),
         builder: (context, authSnapshot) {
           final user = authSnapshot.data;
@@ -151,6 +154,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             },
           );
         },
+      ),
       ),
     );
   }

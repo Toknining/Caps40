@@ -11,6 +11,7 @@ import '../../services/campus_places.dart';
 import '../../widgets/tilted_campus_map.dart' show floorName;
 import '../navigation/route_request.dart';
 import '../../widgets/askuc_bot_icon.dart';
+import '../../widgets/responsive_content.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key}) : onClose = null, onNavigate = null;
@@ -39,7 +40,6 @@ class _ChatScreenState extends State<ChatScreen> {
   final List<_ChatMessage> _messages = [
     _ChatMessage(
       text:
-          "Hello, Student! 👋\n\n"
           "I'm AskUC Assistant. "
           "How can I help you today?",
       isUser: false,
@@ -967,7 +967,7 @@ class _ChatScreenState extends State<ChatScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
 
-      body: SafeArea(child: chat),
+      body: SafeArea(child: ResponsiveContent(maxWidth: 1100, child: chat)),
     );
   }
 

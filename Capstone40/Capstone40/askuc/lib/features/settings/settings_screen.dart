@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
 import '../../services/auth_service.dart';
+import '../../widgets/responsive_content.dart';
 import '../profile/profile_image_picker.dart';
 import '../profile/profile_screen.dart';
 import '../auth/change_password_screen.dart';
@@ -38,6 +39,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         return Dialog(
           backgroundColor: Colors.white,
           elevation: 0,
+          constraints: const BoxConstraints(maxWidth: 480),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
           ),
@@ -166,8 +168,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
 
-      body: SafeArea(
-        child: SingleChildScrollView(
+      body: ResponsiveContent(
+        maxWidth: 1000,
+        child: SafeArea(
+          child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 18, 16, 25),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -362,6 +366,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

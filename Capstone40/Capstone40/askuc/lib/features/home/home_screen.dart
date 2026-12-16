@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/routes.dart';
 import '../announcements/announcements_screen.dart';
 import '../../widgets/askuc_bot_icon.dart';
+import '../../widgets/responsive_content.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -63,8 +64,10 @@ class _HomeScreenState extends State<HomeScreen> {
       // ============================================================
       // HOME CONTENT
       // ============================================================
-      body: SafeArea(
-        child: SingleChildScrollView(
+      body: ResponsiveContent(
+        maxWidth: 1280,
+        child: SafeArea(
+          child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 5, 16, 100),
 
           child: Column(
@@ -247,6 +250,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
