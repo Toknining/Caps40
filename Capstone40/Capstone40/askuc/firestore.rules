@@ -92,8 +92,10 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create: if isAdmin()
         && request.resource.data.keys().hasOnly([
-          'word', 'normalizedWord', 'language', 'createdAt'
+          'word', 'normalizedWord', 'language', 'createdBy', 'createdAt'
         ])
+        && (!('createdBy' in request.resource.data)
+          || request.resource.data.createdBy == request.auth.uid)
         && request.resource.data.keys().hasAll([
           'word', 'normalizedWord', 'language', 'createdAt'
         ])
