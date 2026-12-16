@@ -333,6 +333,8 @@ void main() {
       expect(find.text('STEP 1 OF ${steps.length}'), findsOneWidget);
       expect(find.text(steps.first.text), findsOneWidget);
       expect(find.text('GENERATE ROUTE'), findsNothing);
+      expect(mapIn(tester).walkerId, steps.first.focusId);
+      expect(mapIn(tester).walkerHeading, steps.first.heading);
 
       // NEXT moves on, and the map follows to that step's floor.
       for (var i = 1; i < steps.length; i++) {
@@ -341,6 +343,8 @@ void main() {
         expect(find.text('STEP ${i + 1} OF ${steps.length}'), findsOneWidget);
         expect(find.text(steps[i].text), findsOneWidget);
         expect(mapIn(tester).focusedFloor, steps[i].floor);
+        expect(mapIn(tester).walkerId, steps[i].focusId);
+        expect(mapIn(tester).walkerHeading, steps[i].heading);
       }
       expect(steps.last.floor, 7);
 

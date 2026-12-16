@@ -505,6 +505,10 @@ class CampusMapController {
     bool upright = false,
   }) => _state?._centerOn(nodeId, zoom, heading, upright);
 
+  /// Simulates following [path] without GPS, keeping the arrow on its points.
+  void followRoute(List<MapNode> path, {double? zoom, double? heading}) =>
+      _state?._followRoute(path, zoom, heading);
+
   /// Glides back out to the whole map.
   void showAll() => _state?._showAll();
 
@@ -535,6 +539,8 @@ class TiltedCampusMap extends StatefulWidget {
 
   final String? originId;
   final String? destinationId;
+  final String? walkerId;
+  final double? walkerHeading;
 
   /// The one floor to show. null shows every floor stacked, with the route
   /// running through them.
@@ -565,6 +571,8 @@ class TiltedCampusMap extends StatefulWidget {
     this.closedIds = const {},
     this.originId,
     this.destinationId,
+    this.walkerId,
+    this.walkerHeading,
     this.focusedFloor,
     this.squash = 0.577,
     this.rotation = -math.pi / 4,
@@ -605,10 +613,13 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
   /// ordinary pinch doesn't turn it by accident.
   static const _twistSlop = 0.15;
 
-  late final _glide = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 650),
-  )..addListener(_onGlide);
+  late final _glide =
+      AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 650),
+        )
+        ..addListener(_onGlide)
+        ..addStatusListener(_onGlideStatus);
   late final _fling = AnimationController.unbounded(vsync: this)
     ..addListener(_onFling);
 
@@ -624,6 +635,11 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
 
   _View? _glideFrom;
   _View? _glideTo;
+  bool _following = false;
+  List<MapNode>? _walkPath;
+  Offset? _walkerPosition;
+  double? _walkHeading;
+  double? _walkerAngle;
 
   /// What the running glide was asked for, before [_clamp]; kept so the
   /// target can be clamped again when the shown floor changes mid-glide.
@@ -715,6 +731,7 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
   /// Keeps the view sensible when the shown floor changes: the same spot on
   /// the new floor, or every floor in view when all of them are shown.
   void _followFloor(int? from, int? to) {
+    if (_following) return;
     if (_glide.isAnimating) {
       // The parent just asked for a glide, e.g. to a place on the new
       // floor; aim it again now that the new floor's outline is known.
@@ -875,14 +892,25 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
   void _stopMotion() {
     _glide.stop();
     _fling.stop();
+    _following = false;
+    _walkPath = null;
+    _walkerPosition = null;
+    _walkHeading = null;
+    _walkerAngle = null;
   }
 
   void _glideToView(_View target) {
-    if (_view == null) return;
+    final from = _view;
+    if (from == null) return;
     _stopMotion();
-    _glideFrom = _view;
+    _glideFrom = from;
     _glideWanted = target;
     _glideTo = _clamp(target);
+    _walkPath = null;
+    final turn = _turn(from.azimuth, _glideTo!.azimuth).abs();
+    _glide.duration = Duration(
+      milliseconds: 650 + (650 * turn / math.pi).round(),
+    );
     _glide.forward(from: 0);
   }
 
@@ -892,6 +920,25 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
     final t = Curves.easeInOutCubic.transform(_glide.value);
     final logZoom =
         math.log(a.zoom) + (math.log(b.zoom) - math.log(a.zoom)) * t;
+    final walkPath = _walkPath;
+    if (_following && walkPath != null && walkPath.length > 1) {
+      final azimuth = a.azimuth + _turn(a.azimuth, b.azimuth) * t;
+      final sample = _sampleWalk(walkPath, t);
+      final lift = Offset(0, (_topFloor - sample.floor) * widget.floorGap);
+      final camera = sample.point + _untilt(lift, azimuth);
+      setState(() {
+        _view = _clamp(_View(camera, math.exp(logZoom), azimuth));
+        _walkerPosition = _toScreenAtFloor(_view!, sample.point, sample.floor);
+        _walkerAngle = _routeScreenAngle(
+          _view!,
+          walkPath,
+          sample.leg,
+          sample.progress,
+          _walkHeading,
+        );
+      });
+      return;
+    }
     setState(() {
       _view = _View(
         Offset.lerp(a.camera, b.camera, t)!,
@@ -899,6 +946,49 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
         a.azimuth + _turn(a.azimuth, b.azimuth) * t,
       );
     });
+  }
+
+  void _onGlideStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !_following) return;
+    _following = false;
+    _walkPath = null;
+    _walkerPosition = null;
+    _walkHeading = null;
+    _walkerAngle = null;
+  }
+
+  void _followRoute(List<MapNode> path, double? zoom, double? heading) {
+    final view = _view;
+    if (path.length < 2 || view == null) return;
+    final from = path.first;
+    final to = path.last;
+
+    _stopMotion();
+    final azimuth = heading == null ? view.azimuth : -math.pi / 2 - heading;
+    final targetZoom = zoom ?? view.zoom;
+    final targetCamera = Offset(to.x, to.y) + _untilt(_lift(to.floor), azimuth);
+    _glideFrom = view;
+    _glideWanted = _View(targetCamera, targetZoom, azimuth);
+    _glideTo = _clamp(_glideWanted!);
+    _walkPath = List.unmodifiable(path);
+    _walkHeading = heading;
+    _following = true;
+    _walkerPosition = _toScreenAtFloor(
+      view,
+      Offset(from.x, from.y),
+      from.floor.toDouble(),
+    );
+    _walkerAngle = _routeScreenAngle(view, _walkPath!, 0, 0, heading);
+
+    final screenDistance = _walkLength(_walkPath!) * view.zoom;
+    final turn = _turn(view.azimuth, _glideTo!.azimuth).abs();
+    _glide.duration = Duration(
+      milliseconds: (700 + math.max(screenDistance * 0.9, turn * 500))
+          .round()
+          .clamp(700, 2000),
+    );
+    setState(() {});
+    _glide.forward(from: 0);
   }
 
   void _onFling() {
@@ -940,6 +1030,99 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
     final n = widget.graph.byId(nodeId);
     if (v == null || n == null) return null;
     return _toScreen(v, Offset(n.x, n.y), n.floor);
+  }
+
+  Offset _toScreenAtFloor(_View v, Offset plan, double floor) =>
+      _center +
+      (_tilt(plan - v.camera, v.azimuth) +
+              Offset(0, (_topFloor - floor) * widget.floorGap)) *
+          v.zoom;
+
+  double _walkLength(List<MapNode> path) {
+    var length = 0.0;
+    for (var i = 0; i < path.length - 1; i++) {
+      final a = path[i], b = path[i + 1];
+      length +=
+          (Offset(b.x, b.y) - Offset(a.x, a.y)).distance +
+          (b.floor - a.floor).abs() * widget.floorGap;
+    }
+    return length;
+  }
+
+  ({Offset point, double floor, int leg, double progress}) _sampleWalk(
+    List<MapNode> path,
+    double progress,
+  ) {
+    final total = _walkLength(path);
+    if (total == 0) {
+      final last = path.last;
+      return (
+        point: Offset(last.x, last.y),
+        floor: last.floor.toDouble(),
+        leg: path.length - 2,
+        progress: 1,
+      );
+    }
+
+    var remaining = total * progress;
+    for (var i = 0; i < path.length - 1; i++) {
+      final a = path[i], b = path[i + 1];
+      final segmentLength =
+          (Offset(b.x, b.y) - Offset(a.x, a.y)).distance +
+          (b.floor - a.floor).abs() * widget.floorGap;
+      if (remaining <= segmentLength || i == path.length - 2) {
+        final t = segmentLength == 0
+            ? 1.0
+            : (remaining / segmentLength).clamp(0.0, 1.0);
+        return (
+          point: Offset.lerp(Offset(a.x, a.y), Offset(b.x, b.y), t)!,
+          floor: a.floor + (b.floor - a.floor) * t,
+          leg: i,
+          progress: t,
+        );
+      }
+      remaining -= segmentLength;
+    }
+    throw StateError('A route with at least two places must have a segment.');
+  }
+
+  double _routeScreenAngle(
+    _View view,
+    List<MapNode> path,
+    int leg,
+    double progress,
+    double? fallbackHeading,
+  ) {
+    double segmentAngle(int index) {
+      final from = path[index], to = path[index + 1];
+      final direction =
+          _toScreenAtFloor(view, Offset(to.x, to.y), to.floor.toDouble()) -
+          _toScreenAtFloor(view, Offset(from.x, from.y), from.floor.toDouble());
+      if (direction.distance > 1) {
+        return math.atan2(direction.dy, direction.dx);
+      }
+      return _screenHeading(view, fallbackHeading ?? 0);
+    }
+
+    var angle = segmentAngle(leg);
+    if (leg > 0 && progress < 0.2) {
+      final previous = segmentAngle(leg - 1);
+      final blend = Curves.easeInOutCubic.transform(0.5 + progress / 0.4);
+      angle = previous + _turn(previous, angle) * blend;
+    } else if (leg < path.length - 2 && progress > 0.8) {
+      final next = segmentAngle(leg + 1);
+      final blend = Curves.easeInOutCubic.transform((progress - 0.8) / 0.4);
+      angle += _turn(angle, next) * blend;
+    }
+    return angle;
+  }
+
+  double _screenHeading(_View view, double heading) {
+    final facing = _tilt(
+      Offset(math.cos(heading), math.sin(heading)),
+      view.azimuth,
+    );
+    return math.atan2(facing.dy, facing.dx);
   }
 
   // ------------------------------------------------------------ gestures
@@ -1101,6 +1284,23 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
       }
       tags.updateAll((_, s) => s - Offset(_outlineMargin * v.zoom, 0));
     }
+    final walkerNode = widget.walkerId == null
+        ? null
+        : widget.graph.byId(widget.walkerId!);
+    final walkerPosition =
+        _walkerPosition ??
+        (walkerNode == null
+            ? null
+            : _toScreen(
+                v,
+                Offset(walkerNode.x, walkerNode.y),
+                walkerNode.floor,
+              ));
+    final walkerAngle =
+        _walkerAngle ??
+        (widget.walkerHeading == null
+            ? -math.pi / 2
+            : _screenHeading(v, widget.walkerHeading!));
 
     return Listener(
       onPointerSignal: _onPointerSignal,
@@ -1160,6 +1360,8 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
                     closedIds: widget.closedIds,
                     originId: widget.originId,
                     destinationId: widget.destinationId,
+                    walkerPosition: walkerPosition,
+                    walkerAngle: walkerAngle,
                     focusedFloor: focused,
                     overview: overview,
                     floorTags: tags,
@@ -1276,6 +1478,8 @@ class _OverlayPainter extends CustomPainter {
   final Set<String> closedIds;
   final String? originId;
   final String? destinationId;
+  final Offset? walkerPosition;
+  final double walkerAngle;
   final int? focusedFloor;
 
   /// Every floor stacked: only the route and its places are drawn.
@@ -1294,12 +1498,69 @@ class _OverlayPainter extends CustomPainter {
     this.closedIds = const {},
     this.originId,
     this.destinationId,
+    this.walkerPosition,
+    required this.walkerAngle,
     this.focusedFloor,
     this.overview = false,
     this.floorTags = const {},
   });
 
   bool _visible(MapNode n) => focusedFloor == null || n.floor == focusedFloor;
+
+  ({Offset position, double angle}) _snapWalkerToLine(
+    Offset position,
+    List<(Offset, Offset, bool)> legs,
+  ) {
+    if (legs.isEmpty) return (position: position, angle: walkerAngle);
+
+    var closest = position;
+    var closestDistance = double.infinity;
+    var closestLeg = 0;
+    var closestProgress = 0.0;
+    for (var i = 0; i < legs.length; i++) {
+      final (a, b, _) = legs[i];
+      final direction = b - a;
+      final lengthSquared = direction.distanceSquared;
+      final progress = lengthSquared == 0
+          ? 0.0
+          : ((position - a).dx * direction.dx +
+                    (position - a).dy * direction.dy) /
+                lengthSquared;
+      final t = progress.clamp(0.0, 1.0);
+      final point = a + direction * t;
+      final distance = (point - position).distanceSquared;
+      if (distance < closestDistance) {
+        closest = point;
+        closestDistance = distance;
+        closestLeg = i;
+        closestProgress = t;
+      }
+    }
+
+    double angleOf(int index) {
+      final (a, b, _) = legs[index];
+      final direction = b - a;
+      return direction.distanceSquared == 0
+          ? walkerAngle
+          : math.atan2(direction.dy, direction.dx);
+    }
+
+    var angle = angleOf(closestLeg);
+    if (closestLeg > 0 && closestProgress < 0.18) {
+      final previous = angleOf(closestLeg - 1);
+      final blend = Curves.easeInOutCubic.transform(
+        0.5 + closestProgress / 0.36,
+      );
+      angle = previous + _TiltedCampusMapState._turn(previous, angle) * blend;
+    } else if (closestLeg < legs.length - 1 && closestProgress > 0.82) {
+      final next = angleOf(closestLeg + 1);
+      final blend = Curves.easeInOutCubic.transform(
+        (closestProgress - 0.82) / 0.36,
+      );
+      angle += _TiltedCampusMapState._turn(angle, next) * blend;
+    }
+    return (position: closest, angle: angle);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1480,6 +1741,32 @@ class _OverlayPainter extends CustomPainter {
       _icon(m.icon, m.color).paint(canvas, topLeft);
     }
 
+    if (walkerPosition case final walker?) {
+      final onLine = _snapWalkerToLine(walker, legs);
+      final p = onLine.position;
+      final arrow = Path()
+        ..moveTo(0, -18)
+        ..lineTo(11, 14)
+        ..lineTo(0, 8)
+        ..lineTo(-11, 14)
+        ..close();
+      canvas.save();
+      canvas.translate(p.dx, p.dy);
+      canvas.rotate(onLine.angle + math.pi / 2);
+      canvas.scale(0.82);
+      canvas.drawShadow(arrow, const Color(0x66000000), 2, true);
+      canvas.drawPath(
+        arrow,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.5
+          ..strokeJoin = StrokeJoin.round,
+      );
+      canvas.drawPath(arrow, Paint()..color = _routeBlue);
+      canvas.restore();
+    }
+
     // The overview names each floor beside its building.
     for (final MapEntry(key: floor, value: anchor) in floorTags.entries) {
       final text = _badgeText(floorLabel(floor), _routeBlue);
@@ -1552,6 +1839,8 @@ class _OverlayPainter extends CustomPainter {
       old.closedIds != closedIds ||
       old.originId != originId ||
       old.destinationId != destinationId ||
+      old.walkerPosition != walkerPosition ||
+      old.walkerAngle != walkerAngle ||
       old.focusedFloor != focusedFloor ||
       old.overview != overview;
 }

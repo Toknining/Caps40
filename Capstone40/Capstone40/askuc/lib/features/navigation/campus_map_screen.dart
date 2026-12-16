@@ -407,19 +407,29 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
     _map.centerOn(from.id, zoom: _routeZoom);
   }
 
-  /// Step mode on step [index]: the map shows that step's floor and glides
-  /// to where it happens.
+  /// Step mode on step [index]: adjacent steps simulate walking there while
+  /// the map follows; choosing a distant step glides directly to it.
   void _showStep(int index) {
     final steps = _steps;
     if (steps.isEmpty) return;
+    final previous = _step;
     final step = steps[index.clamp(0, steps.length - 1)];
     setState(() {
       _step = index.clamp(0, steps.length - 1);
       _focusedFloor = step.floor;
     });
-    // Heading-up: the way this step walks points up the screen, so after a
-    // turn the new hallway is straight ahead again.
-    _map.centerOn(step.focusId, zoom: _routeZoom, heading: step.heading);
+    if (previous != null && (previous - index).abs() == 1) {
+      final path = _routeSegmentBetween(steps[previous].focusId, step.focusId);
+      if (path.length > 1) {
+        _map.followRoute(path, zoom: _routeZoom, heading: step.heading);
+      } else {
+        _map.centerOn(step.focusId, zoom: _routeZoom, heading: step.heading);
+      }
+    } else {
+      // Heading-up: the way this step walks points up the screen, so after a
+      // turn the new hallway is straight ahead again.
+      _map.centerOn(step.focusId, zoom: _routeZoom, heading: step.heading);
+    }
   }
 
   /// Leaves step mode; the route stays on the map and the map turns back to
@@ -458,6 +468,20 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
   List<MapNode> get _route => [
     for (final id in _routeIds) ?widget.graph.byId(id),
   ];
+
+  List<MapNode> _routeSegmentBetween(String fromId, String toId) {
+    final route = _route;
+    final fromIndex = route.indexWhere((node) => node.id == fromId);
+    final toIndex = route.indexWhere((node) => node.id == toId);
+    if (fromIndex < 0 || toIndex < 0) {
+      return [?widget.graph.byId(fromId), ?widget.graph.byId(toId)];
+    }
+
+    final first = math.min(fromIndex, toIndex);
+    final last = math.max(fromIndex, toIndex);
+    final segment = route.sublist(first, last + 1);
+    return fromIndex <= toIndex ? segment : segment.reversed.toList();
+  }
 
   /// Shows [floor], or every floor when null. On a floor the route crosses,
   /// the map goes to where the route reaches that floor.
@@ -517,6 +541,11 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
       walkerId: switch (_step) {
         final i? when _routeIds.isNotEmpty && i < _steps.length =>
           _steps[i].focusId,
+        _ => null,
+      },
+      walkerHeading: switch (_step) {
+        final i? when _routeIds.isNotEmpty && i < _steps.length =>
+          _steps[i].heading,
         _ => null,
       },
       closedIds: widget.closedIds,
@@ -652,6 +681,7 @@ class _MapCard extends StatelessWidget {
   final MapNode? destination;
   final List<String> routeIds;
   final String? walkerId;
+  final double? walkerHeading;
   final Set<String> closedIds;
   final List<int> floors;
   final ValueChanged<int?> onFloorChanged;
@@ -672,6 +702,7 @@ class _MapCard extends StatelessWidget {
     required this.destination,
     required this.routeIds,
     required this.walkerId,
+    required this.walkerHeading,
     required this.closedIds,
     required this.floors,
     required this.onFloorChanged,
@@ -705,6 +736,8 @@ class _MapCard extends StatelessWidget {
                 closedIds: closedIds,
                 originId: start?.id,
                 destinationId: destination?.id,
+                walkerId: walkerId,
+                walkerHeading: walkerHeading,
 
                 onNodeTap: onNodeTap,
               ),

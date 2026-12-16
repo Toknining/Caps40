@@ -221,6 +221,60 @@ void main() {
     expect(math.min(off, 2 * math.pi - off), lessThan(1e-6));
   });
 
+  testWidgets('a large heading change rotates smoothly', (tester) async {
+    final map = await pumpMap(tester);
+    await tester.pump();
+    final before = map.rotation;
+    const turn = 2.0;
+    final heading = -math.pi / 2 - (before + turn);
+
+    map.centerOn(named('5F Stairs 6 Near Gate 4').id, heading: heading);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final progress = map.rotation - before;
+    expect(progress, greaterThan(0));
+    expect(progress, lessThan(0.5));
+
+    await tester.pumpAndSettle();
+    expect(map.rotation, closeTo(before + turn, 1e-6));
+  });
+
+  testWidgets('following a route moves the map and turns gradually', (
+    tester,
+  ) async {
+    final map = await pumpMap(tester);
+    await tester.pumpAndSettle();
+    final from = named('5F Stairs 6 Near Gate 4');
+    final to = graph.nodes.firstWhere(
+      (n) => n.floor == from.floor && (n.x - from.x).abs() > 100,
+    );
+    map.centerOn(from.id, zoom: 1.3);
+    await tester.pumpAndSettle();
+    final before = map.rotation;
+    final targetHeading = -math.pi / 2 - (before + 1.5);
+
+    map.followRoute([from, to], zoom: 1.3, heading: targetHeading);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(map.rotation - before, greaterThan(0));
+    expect(map.rotation - before, lessThan(0.5));
+    expect(
+      (map.positionOf(from.id)! -
+              tester.getSize(find.byType(TiltedCampusMap)).center(Offset.zero))
+          .distance,
+      greaterThan(1),
+    );
+
+    await tester.pumpAndSettle();
+    final middle = tester
+        .getSize(find.byType(TiltedCampusMap))
+        .center(Offset.zero);
+    expect((map.positionOf(to.id)! - middle).distance, lessThan(1));
+    expect(map.rotation, closeTo(before + 1.5, 1e-6));
+  });
+
   testWidgets('a pinch without a twist keeps the angle', (tester) async {
     final map = await pumpMap(tester);
     final before = map.rotation;
