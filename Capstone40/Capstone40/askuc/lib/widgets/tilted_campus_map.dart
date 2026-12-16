@@ -1330,6 +1330,7 @@ class _TiltedCampusMapState extends State<TiltedCampusMap>
                       height: p.height,
                       fit: BoxFit.fill,
                       filterQuality: FilterQuality.medium,
+                      gaplessPlayback: true,
                       errorBuilder: (_, _, _) => ColoredBox(
                         color: const Color(0xFFEDF1EB),
                         child: Center(
