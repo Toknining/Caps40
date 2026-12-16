@@ -705,7 +705,7 @@ class _MapCard extends StatelessWidget {
                 closedIds: closedIds,
                 originId: start?.id,
                 destinationId: destination?.id,
-                walkerId: walkerId,
+
                 onNodeTap: onNodeTap,
               ),
             ),
