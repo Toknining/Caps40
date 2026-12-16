@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
@@ -37,6 +38,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   final ScrollController _scrollController = ScrollController();
 
+  late final FocusNode _messageFocus = FocusNode(onKeyEvent: _onMessageKey);
+
   final List<_ChatMessage> _messages = [
     _ChatMessage(
       text:
@@ -58,8 +61,54 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     _messageController.dispose();
     _scrollController.dispose();
+    _messageFocus.dispose();
 
     super.dispose();
+  }
+
+  // ================================================================
+  // KEYBOARD: Enter sends, Shift+Enter starts a new line
+  // ================================================================
+
+  // A phone keyboard's send button already sends through onSubmitted. On a
+  // PC keyboard, Enter in a box of several lines would only start a new
+  // line, so it is caught here and sends the message instead.
+  KeyEventResult _onMessageKey(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    final isEnter =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
+    if (!isEnter || HardwareKeyboard.instance.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    // Enter that confirms a word being composed (some language keyboards
+    // do this) belongs to the keyboard, not to sending.
+    if (_messageController.value.composing.isValid) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent) {
+      unawaited(_sendFromKeyboard());
+    }
+    // Held-down repeats and the key's release are kept too, so they can't
+    // add stray new lines.
+    return KeyEventResult.handled;
+  }
+
+  // The box is turned off while the reply is on its way, which takes the
+  // cursor out of it. It goes back afterwards, so the next question can be
+  // typed without clicking the box again.
+  Future<void> _sendFromKeyboard() async {
+    await _sendMessage();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isTyping) {
+        return;
+      }
+      // Not when sending opened another screen on top, such as the map.
+      if (ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      _messageFocus.requestFocus();
+    });
   }
 
   // ================================================================
@@ -1500,6 +1549,8 @@ class _ChatScreenState extends State<ChatScreen> {
           Expanded(
             child: TextField(
               controller: _messageController,
+
+              focusNode: _messageFocus,
 
               enabled: !_isTyping,
 

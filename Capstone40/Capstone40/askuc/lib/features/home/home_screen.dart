@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
 import '../announcements/announcements_screen.dart';
+import '../../services/auth_service.dart';
 import '../../widgets/askuc_bot_icon.dart';
 import '../../widgets/responsive_content.dart';
 
@@ -27,14 +28,38 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  // The student's profile, for the first name in the greeting. It is read
+  // once: signing in again opens a new home screen. A guest has none.
+  Future<Map<String, String>>? _profile;
+
   @override
   void initState() {
     super.initState();
     AnnouncementStore.initialize();
+    if (!AuthService.isGuest) {
+      _profile = AuthService.getCurrentStudentProfile();
+    }
+  }
+
+  // "Hello there" for a guest. For a student, a plain "Hello" while their
+  // profile loads, then "Hello, <first name>". A profile with no first
+  // name gives "Student", as the greeting said before.
+  String _greeting({required bool guest, String? firstName}) {
+    if (guest) {
+      return 'Hello there 👋';
+    }
+    if (firstName == null || firstName.isEmpty) {
+      return 'Hello 👋';
+    }
+    return 'Hello, $firstName 👋';
   }
 
   @override
   Widget build(BuildContext context) {
+    // A guest is a visitor, not a student, and is likely here for the first
+    // time, so they get neither "Student" nor "Welcome back".
+    final guest = AuthService.isGuest;
+
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
 
@@ -74,24 +99,33 @@ class _HomeScreenState extends State<HomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
 
             children: [
-              const Text(
-                'Hello, Student 👋',
+              FutureBuilder<Map<String, String>>(
+                future: _profile,
 
-                style: TextStyle(
-                  color: Color(0xFF20262D),
+                builder: (context, snapshot) {
+                  return Text(
+                    _greeting(
+                      guest: guest,
+                      firstName: snapshot.data?['firstName'],
+                    ),
 
-                  fontSize: 20,
+                    style: const TextStyle(
+                      color: Color(0xFF20262D),
 
-                  fontWeight: FontWeight.w600,
-                ),
+                      fontSize: 20,
+
+                      fontWeight: FontWeight.w600,
+                    ),
+                  );
+                },
               ),
 
               const SizedBox(height: 3),
 
-              const Text(
-                'Welcome back to AskUC',
+              Text(
+                guest ? 'Welcome to AskUC' : 'Welcome back to AskUC',
 
-                style: TextStyle(color: Color(0xFF8A969E), fontSize: 10),
+                style: const TextStyle(color: Color(0xFF8A969E), fontSize: 10),
               ),
 
               const SizedBox(height: 18),

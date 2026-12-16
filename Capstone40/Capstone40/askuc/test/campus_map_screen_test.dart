@@ -564,6 +564,46 @@ void main() {
       expect(mapIn(tester).destinationId, isNull);
     });
 
+    testWidgets('Enter in the search picks the first match', (tester) async {
+      await pumpScreen(tester);
+      await tester.tap(
+        find
+            .ancestor(
+              of: find.text('Select destination'),
+              matching: find.byType(InkWell),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'CICS Dean');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(mapIn(tester).destinationId, named('CICS Dean Office').id);
+    });
+
+    testWidgets('Enter in the search skips closed places', (tester) async {
+      final door = named('4F Library Door Entrance');
+      await pumpScreen(tester, closed: {door.id});
+      await tester.tap(
+        find
+            .ancestor(
+              of: find.text('Select destination'),
+              matching: find.byType(InkWell),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '4F Library Door');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+
+      // The only match is closed, so nothing is picked and the list stays.
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(mapIn(tester).destinationId, isNull);
+    });
+
     testWidgets('places are listed floor by floor, top floor first', (
       tester,
     ) async {

@@ -1648,18 +1648,43 @@ class _PlaceSheet extends StatefulWidget {
 class _PlaceSheetState extends State<_PlaceSheet> {
   String _query = '';
 
+  /// The open place listed first: top floor first, then by heading
+  /// (Classrooms, Labs, ...) and by name, as the floor dropdowns show them.
+  MapNode? _firstOpen(List<MapNode> places) {
+    int heading(MapNode n) {
+      final i = _sections.indexWhere((s) => s.$2.contains(n.kind));
+      return i < 0 ? _sections.length : i; // "Other places" comes last
+    }
+
+    final open = [
+      for (final n in places)
+        if (!widget.closedIds.contains(n.id)) n,
+    ];
+    open.sort((a, b) {
+      final byFloor = b.floor.compareTo(a.floor);
+      if (byFloor != 0) return byFloor;
+      final byHeading = heading(a).compareTo(heading(b));
+      if (byHeading != 0) return byHeading;
+      return _byName(a.name, b.name);
+    });
+    return open.isEmpty ? null : open.first;
+  }
+
+  /// The places whose name or building holds [q], already lowercased.
+  List<MapNode> _matching(String q) => q.isEmpty
+      ? widget.places
+      : widget.places
+            .where(
+              (n) =>
+                  n.name.toLowerCase().contains(q) ||
+                  n.building.toLowerCase().contains(q),
+            )
+            .toList();
+
   @override
   Widget build(BuildContext context) {
     final q = _query.trim().toLowerCase();
-    final shown = q.isEmpty
-        ? widget.places
-        : widget.places
-              .where(
-                (n) =>
-                    n.name.toLowerCase().contains(q) ||
-                    n.building.toLowerCase().contains(q),
-              )
-              .toList();
+    final shown = _matching(q);
     final floors = {for (final n in shown) n.floor}.toList()
       ..sort((a, b) => b.compareTo(a)); // top floor first
     final screen = MediaQuery.sizeOf(context).height;
@@ -1688,6 +1713,14 @@ class _PlaceSheetState extends State<_PlaceSheet> {
               child: TextField(
                 onChanged: (v) => setState(() => _query = v),
                 textInputAction: TextInputAction.search,
+                // Enter picks the first match, so a keyboard alone can
+                // search and choose. With no match, the box stays open.
+                onSubmitted: (text) {
+                  final typed = text.trim().toLowerCase();
+                  if (typed.isEmpty) return;
+                  final first = _firstOpen(_matching(typed));
+                  if (first != null) Navigator.pop(context, first);
+                },
                 style: const TextStyle(color: _Palette.text, fontSize: 13),
                 decoration: InputDecoration(
                   hintText: 'Search a room, office or lab',

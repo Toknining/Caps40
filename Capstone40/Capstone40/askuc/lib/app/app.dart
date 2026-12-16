@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 
 import 'routes.dart';
@@ -27,6 +28,8 @@ class AskUCApp extends StatelessWidget {
 
       theme: AskUCTheme.lightTheme,
 
+      scrollBehavior: const _MouseDragScrollBehavior(),
+
       initialRoute: initialRoute,
 
       routes: {
@@ -42,4 +45,18 @@ class AskUCApp extends StatelessWidget {
       },
     );
   }
+}
+
+/// Lets a mouse drag lists, carousels and pages the way a finger does on a
+/// phone. Flutter scrolls them with only the mouse wheel by default, which
+/// leaves a mouse-only screen, such as a PC at an expo booth, unable to
+/// swipe through them.
+class _MouseDragScrollBehavior extends MaterialScrollBehavior {
+  const _MouseDragScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+    ...super.dragDevices,
+    PointerDeviceKind.mouse,
+  };
 }
