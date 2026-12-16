@@ -29,6 +29,32 @@ void main() {
     expect(tester.getTopLeft(find.byKey(const ValueKey('content'))).dy, 0);
   });
 
+  testWidgets('uses the large-screen layout on tablet-width screens', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(768, 1024);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: ResponsiveContent(
+            maxWidth: 720,
+            child: SizedBox(
+              key: ValueKey('content'),
+              width: double.infinity,
+              height: 100,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.getSize(find.byKey(const ValueKey('content'))).width, 720);
+    expect(tester.getCenter(find.byKey(const ValueKey('content'))).dx, 384);
+  });
+
   testWidgets('leaves phone-width content unchanged', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;

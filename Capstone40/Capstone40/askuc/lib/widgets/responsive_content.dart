@@ -1,9 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Horizontally centers and caps page content on desktop without changing the
-/// layout used on phone-sized screens.
+/// Horizontally centers and caps page content on tablets and larger screens.
 class ResponsiveContent extends StatelessWidget {
-  static const breakpoint = 900.0;
+  static const breakpoint = 600.0;
 
   final Widget child;
   final double maxWidth;

@@ -121,6 +121,29 @@ void main() {
       expect(map.height, greaterThan(400));
     });
 
+    testWidgets('landscape tablets place the map beside route controls', (
+      tester,
+    ) async {
+      await pumpScreen(tester, viewport: const Size(1100, 800));
+      await tester.pumpAndSettle();
+
+      final map = tester.getRect(find.byType(TiltedCampusMap));
+      final controls = tester.getRect(find.text('Starting Point'));
+      expect(map.right, lessThan(controls.left));
+      expect(map.height, greaterThan(400));
+    });
+
+    testWidgets('portrait tablets stack route controls below the map', (
+      tester,
+    ) async {
+      await pumpScreen(tester, viewport: const Size(800, 1100));
+      await tester.pumpAndSettle();
+
+      final map = tester.getRect(find.byType(TiltedCampusMap));
+      final controls = tester.getRect(find.text('Starting Point'));
+      expect(map.bottom, lessThan(controls.top));
+    });
+
     testWidgets('phone layout keeps the map above route controls', (
       tester,
     ) async {

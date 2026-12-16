@@ -32,6 +32,7 @@ class _Palette {
 /// Zoom, in screen pixels per plan pixel, when a route starts: about five
 /// rooms across the map.
 const _routeZoom = 1.3;
+const _sideBySideMapBreakpoint = 720.0;
 
 /// Zoom used to show a place picked in a field, unless already closer.
 const _placeZoom = 0.8;
@@ -653,10 +654,12 @@ class _CampusMapScreenState extends State<CampusMapScreen> {
         top: false, // the app bar already clears the status bar
         child: LayoutBuilder(
           builder: (context, constraints) {
-            if (constraints.maxWidth >= 900 && constraints.maxHeight >= 520) {
+            if (constraints.maxWidth >= _sideBySideMapBreakpoint &&
+                constraints.maxWidth > constraints.maxHeight &&
+                constraints.maxHeight >= 520) {
               final contentWidth = math.min(constraints.maxWidth, 1600.0);
               final panelWidth = (contentWidth * 0.3)
-                  .clamp(340.0, 460.0)
+                  .clamp(280.0, 460.0)
                   .toDouble();
               return Center(
                 child: SizedBox(
